@@ -220,6 +220,426 @@ body { font-family: 'Inter','Segoe UI',system-ui,sans-serif; background: var(--b
 }
 """
 
+# ============================================================
+# COMPLIANCE MAPPING DEEP — multi-framework control mapping
+# ============================================================
+COMPLIANCE_MAPPING_DEEP = {
+    'SQL Injection': {
+        'PCI DSS': ['6.5.1'],
+        'HIPAA': ['164.312(a)', '164.312(c)'],
+        'SOC 2': ['CC6.1', 'CC7.1'],
+        'GDPR': ['Art. 32', 'Art. 5(1)(f)'],
+        'NIST SP 800-53': ['SI-10', 'SI-11'],
+    },
+    'XSS': {
+        'PCI DSS': ['6.5.2'],
+        'HIPAA': ['164.312(a)', '164.312(c)'],
+        'SOC 2': ['CC6.1', 'CC7.2'],
+        'GDPR': ['Art. 32', 'Art. 25'],
+        'NIST SP 800-53': ['SI-10', 'SI-15'],
+    },
+    'SSRF': {
+        'PCI DSS': ['6.5.5'],
+        'HIPAA': ['164.312(a)'],
+        'SOC 2': ['CC6.1', 'CC7.1'],
+        'GDPR': ['Art. 32'],
+        'NIST SP 800-53': ['SC-7', 'AC-4'],
+    },
+    'Weak TLS': {
+        'PCI DSS': ['4.1'],
+        'HIPAA': ['164.312(a)', '164.312(e)'],
+        'SOC 2': ['CC6.7'],
+        'GDPR': ['Art. 32'],
+        'NIST SP 800-53': ['SC-8', 'SC-13'],
+    },
+    'Weak TLS/SSL': {
+        'PCI DSS': ['4.1'],
+        'HIPAA': ['164.312(a)', '164.312(e)'],
+        'SOC 2': ['CC6.7'],
+        'GDPR': ['Art. 32'],
+        'NIST SP 800-53': ['SC-8', 'SC-13'],
+    },
+    'Default Credentials': {
+        'PCI DSS': ['8.2'],
+        'HIPAA': ['164.312(a)', '164.312(d)'],
+        'SOC 2': ['CC6.2'],
+        'GDPR': ['Art. 32', 'Art. 25'],
+        'NIST SP 800-53': ['IA-5', 'AC-2'],
+    },
+    'Command Injection': {
+        'PCI DSS': ['6.5.2'],
+        'HIPAA': ['164.312(a)', '164.312(c)'],
+        'SOC 2': ['CC6.1', 'CC7.1'],
+        'GDPR': ['Art. 32'],
+        'NIST SP 800-53': ['SI-10'],
+    },
+    'Broken Authentication': {
+        'PCI DSS': ['8.2'],
+        'HIPAA': ['164.312(a)', '164.312(d)'],
+        'SOC 2': ['CC6.2'],
+        'GDPR': ['Art. 32', 'Art. 25'],
+        'NIST SP 800-53': ['IA-2', 'IA-5', 'AC-7'],
+    },
+    'Sensitive Data Exposure': {
+        'PCI DSS': ['3.4', '4.1'],
+        'HIPAA': ['164.312(a)', '164.312(e)'],
+        'SOC 2': ['CC6.7'],
+        'GDPR': ['Art. 32', 'Art. 34'],
+        'NIST SP 800-53': ['SC-8', 'SC-13'],
+    },
+    'Security Misconfiguration': {
+        'PCI DSS': ['2.2'],
+        'HIPAA': ['164.312(a)', '164.312(b)'],
+        'SOC 2': ['CC6.1', 'CC7.1'],
+        'GDPR': ['Art. 32'],
+        'NIST SP 800-53': ['CM-6', 'CM-7'],
+    },
+    'LFI': {
+        'PCI DSS': ['6.5.4'],
+        'HIPAA': ['164.312(a)'],
+        'SOC 2': ['CC6.1'],
+        'GDPR': ['Art. 32'],
+        'NIST SP 800-53': ['AC-4', 'SI-10'],
+    },
+    'LFI/RFI': {
+        'PCI DSS': ['6.5.4'],
+        'HIPAA': ['164.312(a)'],
+        'SOC 2': ['CC6.1'],
+        'GDPR': ['Art. 32'],
+        'NIST SP 800-53': ['AC-4', 'SI-10'],
+    },
+    'CSRF': {
+        'PCI DSS': ['6.5.9'],
+        'HIPAA': ['164.312(a)', '164.312(c)'],
+        'SOC 2': ['CC6.1'],
+        'GDPR': ['Art. 32'],
+        'NIST SP 800-53': ['AC-3', 'SI-10'],
+    },
+    'IDOR': {
+        'PCI DSS': ['7.1'],
+        'HIPAA': ['164.312(a)'],
+        'SOC 2': ['CC6.1'],
+        'GDPR': ['Art. 32', 'Art. 25'],
+        'NIST SP 800-53': ['AC-6', 'AC-3'],
+    },
+    'Insecure Session Management': {
+        'PCI DSS': ['6.5.10'],
+        'HIPAA': ['164.312(a)', '164.312(d)'],
+        'SOC 2': ['CC6.2'],
+        'GDPR': ['Art. 32'],
+        'NIST SP 800-53': ['AC-7', 'IA-5'],
+    },
+    'CORS': {
+        'PCI DSS': ['6.5.7'],
+        'SOC 2': ['CC6.1'],
+        'GDPR': ['Art. 32'],
+        'NIST SP 800-53': ['AC-3', 'SI-10'],
+    },
+    'Hardcoded Secrets': {
+        'PCI DSS': ['8.2'],
+        'HIPAA': ['164.312(a)', '164.312(d)'],
+        'SOC 2': ['CC6.2'],
+        'GDPR': ['Art. 32', 'Art. 25'],
+        'NIST SP 800-53': ['IA-5', 'IA-2'],
+    },
+    'XXE': {
+        'PCI DSS': ['6.5.5'],
+        'HIPAA': ['164.312(a)', '164.312(c)'],
+        'SOC 2': ['CC6.1', 'CC7.1'],
+        'GDPR': ['Art. 32'],
+        'NIST SP 800-53': ['SI-10', 'SI-11'],
+    },
+    'Deserialization': {
+        'PCI DSS': ['6.5.2'],
+        'HIPAA': ['164.312(a)', '164.312(c)'],
+        'SOC 2': ['CC6.1', 'CC7.1'],
+        'GDPR': ['Art. 32'],
+        'NIST SP 800-53': ['SI-10', 'AU-2'],
+    },
+    'SSTI': {
+        'PCI DSS': ['6.5.2'],
+        'HIPAA': ['164.312(a)', '164.312(c)'],
+        'SOC 2': ['CC6.1', 'CC7.1'],
+        'GDPR': ['Art. 32'],
+        'NIST SP 800-53': ['SI-10'],
+    },
+    'NoSQL Injection': {
+        'PCI DSS': ['6.5.1'],
+        'HIPAA': ['164.312(a)', '164.312(c)'],
+        'SOC 2': ['CC6.1', 'CC7.1'],
+        'GDPR': ['Art. 32'],
+        'NIST SP 800-53': ['SI-10'],
+    },
+    'Hardcoded Credentials': {
+        'PCI DSS': ['8.2'],
+        'HIPAA': ['164.312(a)', '164.312(d)'],
+        'SOC 2': ['CC6.2'],
+        'GDPR': ['Art. 32', 'Art. 25'],
+        'NIST SP 800-53': ['IA-5', 'AC-2'],
+    },
+    'Open Redirect': {
+        'PCI DSS': ['6.5.4'],
+        'HIPAA': ['164.312(a)'],
+        'SOC 2': ['CC6.1'],
+        'GDPR': ['Art. 32'],
+        'NIST SP 800-53': ['AC-4'],
+    },
+    'CRLF Injection': {
+        'PCI DSS': ['6.5.7'],
+        'HIPAA': ['164.312(a)', '164.312(c)'],
+        'SOC 2': ['CC6.1'],
+        'GDPR': ['Art. 32'],
+        'NIST SP 800-53': ['SI-10'],
+    },
+    'LDAP Injection': {
+        'PCI DSS': ['6.5.1'],
+        'HIPAA': ['164.312(a)', '164.312(c)'],
+        'SOC 2': ['CC6.1'],
+        'GDPR': ['Art. 32'],
+        'NIST SP 800-53': ['SI-10'],
+    },
+    'Mass Assignment': {
+        'PCI DSS': ['6.5.8'],
+        'SOC 2': ['CC6.1'],
+        'GDPR': ['Art. 32', 'Art. 25'],
+        'NIST SP 800-53': ['AC-6'],
+    },
+    'HTTP Request Smuggling': {
+        'PCI DSS': ['6.5.7'],
+        'SOC 2': ['CC6.1', 'CC7.1'],
+        'GDPR': ['Art. 32'],
+        'NIST SP 800-53': ['SC-7', 'AC-4'],
+    },
+    'Clickjacking': {
+        'PCI DSS': ['6.5.7'],
+        'SOC 2': ['CC6.1'],
+        'GDPR': ['Art. 32'],
+        'NIST SP 800-53': ['SI-10', 'CM-6'],
+    },
+    'JWT Weakness': {
+        'PCI DSS': ['8.2'],
+        'HIPAA': ['164.312(a)', '164.312(d)'],
+        'SOC 2': ['CC6.2'],
+        'GDPR': ['Art. 32', 'Art. 25'],
+        'NIST SP 800-53': ['IA-5', 'AC-3'],
+    },
+}
+
+# ============================================================
+# REMEDIATION ADVICE — steps + code examples per vuln type
+# ============================================================
+REMEDIATION_ADVICE = {
+    'XSS': {
+        'summary': 'Apply context-sensitive output encoding for all user-supplied data rendered in HTML, JavaScript, CSS, or URLs.',
+        'code_examples': {
+            'Java (OWASP Encoder)': "import org.owasp.encoder.Encode;\nString safeHtml = Encode.forHtml(userInput);\nString safeJs = Encode.forJavaScript(userInput);",
+            'Python': "import html\nsafe = html.escape(user_input, quote=True)",
+            'JavaScript': "const safe = document.createTextNode(userInput).textContent;",
+        },
+    },
+    'SQL Injection': {
+        'summary': 'Use parameterized queries and prepared statements to prevent SQL injection.',
+        'code_examples': {
+            'Java (PreparedStatement)': "PreparedStatement ps = conn.prepareStatement(\n    \"SELECT * FROM users WHERE id = ?\"\n);\nps.setString(1, userId);\nResultSet rs = ps.executeQuery();",
+            'Python': "cursor.execute(\n    \"SELECT * FROM users WHERE id = %s\",\n    (user_id,)\n)",
+            'Node.js': "db.query(\n    'SELECT * FROM users WHERE id = $1',\n    [userId]\n);",
+        },
+    },
+    'SSRF': {
+        'summary': 'Implement URL allowlist validation, disable dangerous URL schemes, and use network segmentation.',
+        'code_examples': {
+            'Python': "from urllib.parse import urlparse\n\nALLOWED_HOSTS = ['api.example.com']\nparsed = urlparse(user_url)\nif parsed.hostname not in ALLOWED_HOSTS:\n    raise ValueError('URL not allowed')\nif parsed.scheme not in ('https',):\n    raise ValueError('Scheme not allowed')",
+            'Java': "URI uri = new URI(userInput);\nString host = uri.getHost();\nif (!allowedHosts.contains(host)) {\n    throw new SecurityException(\"Host not allowed\");\n}",
+        },
+    },
+    'Weak TLS': {
+        'summary': 'Upgrade to TLS 1.2 minimum, disable SSLv3/TLS 1.0, and use strong cipher suites.',
+        'code_examples': {
+            'Nginx': "ssl_protocols TLSv1.2 TLSv1.3;\nssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256;\nssl_prefer_server_ciphers on;",
+            'Apache': "SSLProtocol all -SSLv3 -TLSv1 -TLSv1.1\nSSLCipherSuite ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256",
+            'Java': "SSLContext ctx = SSLContext.getInstance(\"TLSv1.2\");\nctx.init(null, null, null);",
+        },
+    },
+    'Weak TLS/SSL': {
+        'summary': 'Upgrade to TLS 1.2 minimum, disable SSLv3/TLS 1.0, and use strong cipher suites.',
+        'code_examples': {
+            'Nginx': "ssl_protocols TLSv1.2 TLSv1.3;\nssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256;\nssl_prefer_server_ciphers on;",
+            'Apache': "SSLProtocol all -SSLv3 -TLSv1 -TLSv1.1\nSSLCipherSuite ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256",
+            'Java': "SSLContext ctx = SSLContext.getInstance(\"TLSv1.2\");\nctx.init(null, null, null);",
+        },
+    },
+    'Default Credentials': {
+        'summary': 'Immediately change all default credentials. Enforce strong password policy and consider MFA.',
+        'code_examples': {
+            'Python': "import re\ndef check_password_strength(pwd):\n    if len(pwd) < 12:\n        return False\n    if not re.search(r'[A-Z]', pwd):\n        return False\n    if not re.search(r'[a-z]', pwd):\n        return False\n    if not re.search(r'[0-9]', pwd):\n        return False\n    if not re.search(r'[^A-Za-z0-9]', pwd):\n        return False\n    return True",
+        },
+    },
+    'Command Injection': {
+        'summary': 'Never pass user input directly to system commands. Use language-specific safe APIs.',
+        'code_examples': {
+            'Python': "import subprocess\n# BAD: os.system(f\"ping {user_input}\")\n# GOOD:\nsubprocess.run(['ping', '-c', '4', allowed_host], check=True)",
+            'Java': "// BAD: Runtime.exec(\"ping \" + userInput)\n// GOOD:\nProcessBuilder pb = new ProcessBuilder(\"ping\", allowedHost);\nProcess p = pb.start();",
+        },
+    },
+    'Broken Authentication': {
+        'summary': 'Implement account lockout, strong password policy, MFA, and secure session management.',
+        'code_examples': {
+            'Python (bcrypt)': "import bcrypt\nhashed = bcrypt.hashpw(password.encode(), bcrypt.gensalt())\nif bcrypt.checkpw(input_password.encode(), stored_hash):\n    # authenticated",
+        },
+    },
+    'XXE': {
+        'summary': 'Disable XML external entity processing in all XML parsers.',
+        'code_examples': {
+            'Python': "from defusedxml import ElementTree\nroot = ElementTree.parse(xml_file)\n\nfrom xml.etree.ElementTree import XMLParser\nparser = XMLParser(resolve_entities=False)",
+            'Java': "DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();\ndbf.setFeature(\"http://apache.org/xml/features/disallow-doctype-decl\", true);\ndbf.setFeature(\"http://xml.org/sax/features/external-general-entities\", false);",
+        },
+    },
+    'Deserialization': {
+        'summary': 'Avoid deserializing untrusted data. Use safe serialization formats like JSON.',
+        'code_examples': {
+            'Java': "// BAD: ObjectInputStream ois = new ObjectInputStream(input);\n// GOOD:\nObjectMapper mapper = new ObjectMapper();\nSafeObject obj = mapper.readValue(input, SafeObject.class);",
+            'Python': "import json\n# BAD: pickle.loads(untrusted_data)\n# GOOD:\ndata = json.loads(untrusted_data)",
+        },
+    },
+    'Clickjacking': {
+        'summary': 'Set X-Frame-Options header and implement CSP frame-ancestors directive.',
+        'code_examples': {
+            'Nginx': "add_header X-Frame-Options \"DENY\" always;\nadd_header Content-Security-Policy \"frame-ancestors 'none';\" always;",
+            'Python (Flask)': "from flask import Flask\nfrom flask_talisman import Talisman\napp = Flask(__name__)\nTalisman(app, frame_options='DENY', frame_options_allow_from=None)",
+        },
+    },
+    'JWT Weakness': {
+        'summary': 'Use strong signing algorithms, validate all claims, set short expiration, and never trust the alg header.',
+        'code_examples': {
+            'Python (PyJWT)': "import jwt\npayload = jwt.decode(\n    token, public_key,\n    algorithms=['RS256'],\n    audience='https://api.example.com',\n    issuer='https://auth.example.com',\n    leeway=10\n)",
+            'Node.js': "const jwt = require('jsonwebtoken');\njwt.verify(token, publicKey, {\n    algorithms: ['RS256'],\n    audience: 'https://api.example.com',\n    issuer: 'https://auth.example.com'\n});",
+        },
+    },
+    'HTTP Request Smuggling': {
+        'summary': 'Ensure consistent parsing between front-end and back-end servers. Disable keep-alive or use HTTP/2.',
+        'code_examples': {
+            'Nginx': "# Disable keepalive to backend\nproxy_set_header Connection \"close\";\n# Or use HTTP/2\nlisten 443 ssl http2;",
+        },
+    },
+    'CSRF': {
+        'summary': 'Implement anti-CSRF tokens, SameSite cookies, and validate Origin/Referer headers.',
+        'code_examples': {
+            'Python (Flask-WTF)': "from flask_wtf.csrf import CSRFProtect\ncsrf = CSRFProtect(app)\n# <input type=\"hidden\" name=\"csrf_token\" value=\"{{ csrf_token() }}\"/>",
+            'Java (Spring)': "@Configuration\n@EnableWebSecurity\npublic class SecurityConfig {\n    // CSRF protection is active by default\n}",
+        },
+    },
+    'IDOR': {
+        'summary': 'Implement server-side authorization checks for every resource access. Use UUIDs over sequential IDs.',
+        'code_examples': {
+            'Python': "def get_user_profile(request, user_id):\n    if request.user.id != user_id and not request.user.is_admin:\n        raise PermissionError()\n    return User.objects.get(id=user_id)",
+            'Java (Spring)': "@PreAuthorize(\"#id == authentication.principal.id or hasRole('ADMIN')\")\npublic User getUser(@PathVariable Long id) {\n    return userRepository.findById(id);\n}",
+        },
+    },
+    'Insecure Crypto': {
+        'summary': 'Use AES-256-GCM for encryption and bcrypt/argon2 for password hashing.',
+        'code_examples': {
+            'Python': "from cryptography.fernet import Fernet\nkey = Fernet.generate_key()\ncipher = Fernet(key)\nciphertext = cipher.encrypt(b\"sensitive data\")",
+            'Java': "Cipher cipher = Cipher.getInstance(\"AES/GCM/NoPadding\");\nSecretKeySpec key = new SecretKeySpec(keyBytes, \"AES\");\ncipher.init(Cipher.ENCRYPT_MODE, key);\nbyte[] ciphertext = cipher.doFinal(plaintext);",
+        },
+    },
+    'Security Misconfiguration': {
+        'summary': 'Harden server configuration, disable unnecessary features, and apply principle of least privilege.',
+        'code_examples': {
+            'Nginx': "add_header X-Content-Type-Options \"nosniff\" always;\nadd_header X-Frame-Options \"DENY\" always;\nadd_header X-XSS-Protection \"0\" always;\nadd_header Referrer-Policy \"strict-origin-when-cross-origin\" always;",
+        },
+    },
+    'Sensitive Data Exposure': {
+        'summary': 'Encrypt sensitive data at rest and in transit. Minimize data collection and implement data classification.',
+        'code_examples': {
+            'Python': "from cryptography.fernet import Fernet\nkey = Fernet.generate_key()\nfernet = Fernet(key)\nencrypted = fernet.encrypt(sensitive_data.encode())",
+        },
+    },
+    'Hardcoded Secrets': {
+        'summary': 'Move secrets to environment variables or vault solutions. Scan repositories for exposed secrets.',
+        'code_examples': {
+            'Python': "import os\n# BAD: password = \"hardcoded-secret\"\n# GOOD:\npassword = os.environ.get('DB_PASSWORD')\nif not password:\n    raise ValueError('DB_PASSWORD not set')",
+        },
+    },
+    'Hardcoded Credentials': {
+        'summary': 'Remove credentials from source code immediately. Use environment variables or secret vaults.',
+        'code_examples': {
+            'Python': "import os\napi_key = os.environ.get('API_KEY')\nif not api_key:\n    raise ValueError('API_KEY not set')",
+        },
+    },
+    'Open Redirect': {
+        'summary': 'Use allowlist of valid redirect destinations. Avoid user input in redirect URLs.',
+        'code_examples': {
+            'Python': "ALLOWED_REDIRECTS = {'/dashboard', '/profile'}\nif user_redirect not in ALLOWED_REDIRECTS:\n    return redirect('/default')",
+        },
+    },
+    'CRLF Injection': {
+        'summary': 'Sanitize user input in HTTP headers. Use dedicated header-setting functions.',
+        'code_examples': {
+            'Python': "import re\nsanitized = re.sub(r'[\\r\\n]', '', user_input)\nresponse.headers['Custom-Header'] = sanitized",
+        },
+    },
+    'NoSQL Injection': {
+        'summary': 'Use parameterized NoSQL queries and validate all user inputs.',
+        'code_examples': {
+            'Python (MongoDB)': "from bson import regex\n# BAD: db.users.find({\"username\": user_input})\n# GOOD:\ndb.users.find({\"username\": {\"$eq\": user_input}})",
+        },
+    },
+    'LFI': {
+        'summary': 'Disable allow_url_include, use whitelist of allowed files, and validate file paths.',
+        'code_examples': {
+            'PHP': "// BAD: include($_GET['file']);\n// GOOD:\n$allowed = ['page1.php', 'page2.php'];\nif (in_array($_GET['file'], $allowed)) {\n    include($_GET['file']);\n}",
+        },
+    },
+    'SSTI': {
+        'summary': 'Use sandboxed template engines and avoid user input in template strings.',
+        'code_examples': {
+            'Python (Jinja2)': "from jinja2 import Environment, BaseLoader, TemplateNotFound\n# BAD: Template(user_input).render(...)\n# GOOD:\nenv = Environment(autoescape=True, loader=BaseLoader())\ntemplate = env.get_template('safe_template.html')",
+        },
+    },
+    'LDAP Injection': {
+        'summary': 'Use parameterized LDAP queries and validate/sanitize all user input.',
+        'code_examples': {
+            'Java': "// BAD: String filter = \"(uid=\" + userInput + \")\";\n// GOOD:\njavax.naming.ldap.LdapName dn = new javax.naming.ldap.LdapName(userInput);",
+        },
+    },
+    'Mass Assignment': {
+        'summary': 'Use allowlist of mass-assignable attributes. Implement DTOs/ViewModels.',
+        'code_examples': {
+            'Python (Django)': "class UserForm(forms.ModelForm):\n    class Meta:\n        model = User\n        fields = ['username', 'email']  # NOT fields = '__all__'",
+            'Java (Spring)': "@InitBinder\npublic void initBinder(WebDataBinder binder) {\n    binder.setAllowedFields(\"username\", \"email\");\n}",
+        },
+    },
+    'Insecure Session Management': {
+        'summary': 'Set Secure, HttpOnly, and SameSite flags on cookies. Implement short session timeouts.',
+        'code_examples': {
+            'Python (Flask)': "app.config.update(\n    SESSION_COOKIE_SECURE=True,\n    SESSION_COOKIE_HTTPONLY=True,\n    SESSION_COOKIE_SAMESITE='Lax',\n    PERMANENT_SESSION_LIFETIME=3600  # 1 hour\n)",
+        },
+    },
+}
+
+HISTORY_FILE = os.path.join(os.path.dirname(__file__), '.scan_history.json')
+
+
+def _load_scan_history():
+    try:
+        if os.path.exists(HISTORY_FILE):
+            with open(HISTORY_FILE, 'r') as f:
+                return json.load(f)
+    except Exception:
+        pass
+    return []
+
+
+def _save_scan_entry(entry):
+    history = _load_scan_history()
+    history.append(entry)
+    history = history[-10:]
+    try:
+        with open(HISTORY_FILE, 'w') as f:
+            json.dump(history, f, indent=2)
+    except Exception:
+        pass
+
 
 # ============================================================
 # MINIMAL CHART.JS FALLBACK (inline canvas drawing)
@@ -401,6 +821,10 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 {SCORE_DETAILS}
 </div>
 </div>
+
+{COVERAGE}
+
+{TREND_CHART}
 
 <!-- CHARTS -->
 <div class="chart-section" style="display:flex;flex-wrap:wrap;gap:20px;">
@@ -647,11 +1071,15 @@ function sortTable(col) {{
 // ===== TABLE FILTER =====
 function filterTable() {{
   const sev = document.getElementById('tableSevFilter').value;
+  const search = document.getElementById('tableSearch')?.value.toLowerCase() || '';
   const rows = document.querySelectorAll('#findingsTable tbody tr');
   let count = 0;
   rows.forEach(r => {{
     const sevCell = r.cells[2]?.textContent.trim();
-    const match = sev === 'all' || sevCell === sev;
+    const sevMatch = sev === 'all' || sevCell === sev;
+    const text = r.textContent.toLowerCase();
+    const searchMatch = !search || text.includes(search);
+    const match = sevMatch && searchMatch;
     r.style.display = match ? '' : 'none';
     if (match) count++;
   }});
@@ -696,7 +1124,16 @@ class ReportGenerator:
     def _get_chartjs(self):
         return _embed_chartjs()
 
-    def generate_html(self):
+    def generate_html(self, progress_callback=None):
+        def _progress(step_idx, step_name):
+            if progress_callback:
+                progress_callback(step_idx, 8, step_name)
+
+        _progress(1, 'Processing findings')
+
+        self.all_findings = self._add_compliance_mapping(self.all_findings)
+        self.all_findings = self._add_remediation_advice(self.all_findings)
+
         summary = self._gen_summary()
         score = self._calc_score(summary)
         risk = 'CRITICAL' if score < 30 else 'HIGH' if score < 50 else 'MEDIUM' if score < 80 else 'LOW'
@@ -705,6 +1142,26 @@ class ReportGenerator:
         comp_bars = _render_fallback_compliance(summary, self.COLORS)
 
         all_findings_with_idx = list(enumerate(self.all_findings, 1))
+
+        _progress(2, 'Rendering sections')
+        crawl_results = self.crawl_results or {}
+        coverage_html = self._render_coverage(crawl_results)
+        trend_html = self._render_trend_chart()
+
+        _progress(3, 'Final assembly')
+
+        _save_scan_entry({
+            'target': self.target_url,
+            'timestamp': self.timestamp,
+            'score': score,
+            'risk': risk,
+            'total': len(self.all_findings),
+            'critical': summary.get('Critical', 0),
+            'high': summary.get('High', 0),
+            'medium': summary.get('Medium', 0),
+            'low': summary.get('Low', 0),
+            'info': summary.get('Info', 0),
+        })
 
         return HTML_TEMPLATE.format(
             CSS=CSS,
@@ -729,7 +1186,80 @@ class ReportGenerator:
             FINDINGS=self._render_findings(),
             CRAWL=self._render_crawl(),
             METHODOLOGY=self._render_methodology(),
+            COVERAGE=coverage_html,
+            TREND_CHART=trend_html,
         )
+
+    def _add_compliance_mapping(self, findings):
+        for f in findings:
+            ftype = f.get('type', '')
+            existing = f.get('compliance', [])
+            if not isinstance(existing, list):
+                existing = []
+            tags = set(existing)
+            for vuln_key, mapping in COMPLIANCE_MAPPING_DEEP.items():
+                if vuln_key.lower() in ftype.lower() or ftype.lower() in vuln_key.lower():
+                    for framework, controls in mapping.items():
+                        for c in controls:
+                            tags.add(f'{framework} {c}')
+            f['compliance'] = sorted(tags)
+        return findings
+
+    def _add_remediation_advice(self, findings):
+        for f in findings:
+            ftype = f.get('type', '')
+            existing_rem = f.get('remediation', [])
+            if not isinstance(existing_rem, list):
+                existing_rem = []
+            existing_set = set(existing_rem)
+            for vuln_key, advice in REMEDIATION_ADVICE.items():
+                if vuln_key.lower() in ftype.lower() or ftype.lower() in vuln_key.lower():
+                    existing_set.add(advice['summary'])
+                    for lang, code in advice.get('code_examples', {}).items():
+                        existing_set.add(f'{lang}: {code}')
+                    break
+            if existing_set:
+                f['remediation'] = list(existing_set)
+        return findings
+
+    def _render_coverage(self, crawl_results):
+        if not crawl_results:
+            return ''
+        pages = crawl_results.get('pages', [])
+        forms = crawl_results.get('forms', [])
+        endpoints = crawl_results.get('endpoints', set())
+        js_files = crawl_results.get('js_files', [])
+        params = sum(len(f.get('inputs', [])) for f in forms)
+        return f'''<div class="chart-section" style="margin-bottom:24px;">
+<h3>Coverage Metrics</h3>
+<div class="dashboard" style="margin-bottom:0;">
+<div class="kpi"><div class="num" style="color:var(--accent)">{len(pages)}</div><div class="label">Pages Scanned</div></div>
+<div class="kpi"><div class="num" style="color:var(--accent)">{len(endpoints)}</div><div class="label">Endpoints</div></div>
+<div class="kpi"><div class="num" style="color:var(--accent)">{len(forms)}</div><div class="label">Forms</div></div>
+<div class="kpi"><div class="num" style="color:var(--accent)">{params}</div><div class="label">Parameters</div></div>
+<div class="kpi"><div class="num" style="color:var(--accent)">{len(js_files)}</div><div class="label">JS Files</div></div>
+</div></div>'''
+
+    def _render_trend_chart(self):
+        history = _load_scan_history()
+        if len(history) < 2:
+            return ''
+        recent = history[-5:]
+        short_labels = [h.get('timestamp', '')[-8:] for h in recent]
+        scores = [h.get('score', 0) for h in recent]
+        bars_html = ''
+        max_s = max(scores) or 100
+        for lb, sc in zip(short_labels, scores):
+            pct = round(sc / max_s * 100) if max_s else 0
+            color = '#22c55e' if sc >= 70 else '#eab308' if sc >= 40 else '#ef4444'
+            bars_html += f'''<div class="chart-row">
+<span class="lbl" style="width:auto;min-width:60px;">{lb}</span>
+<div class="track"><div class="fill" style="width:{pct}%;background:{color}">{sc}</div></div>
+</div>'''
+        return f'''<div class="chart-section">
+<h3>Security Score Trend (Last {len(recent)} Scans)</h3>
+<div class="chart-bars">{bars_html}</div>
+</div>'''
 
     def _gen_summary(self):
         s = {k: 0 for k in self.COLORS}
@@ -1157,7 +1687,7 @@ class SecurityReportGenerator:
 
     COLORS = _SEVERITY_COLORS
 
-    def generate_html_report(self, findings, scan_result):
+    def generate_html_report(self, findings, scan_result, progress_callback=None):
         """Generate a complete HTML security report.
 
         Args:
@@ -1169,10 +1699,29 @@ class SecurityReportGenerator:
                 - source_findings (list, optional)
                 - duration (str, optional)
                 - methodologies (list, optional)
+            progress_callback: Optional callable(current_step, total_steps, step_name)
 
         Returns:
             str: Complete HTML report
         """
+        steps = [
+            {'name': 'Processing and deduplicating findings'},
+            {'name': 'Generating executive summary'},
+            {'name': 'Calculating scores and risk levels'},
+            {'name': 'Mapping compliance frameworks'},
+            {'name': 'Generating remediation advice'},
+            {'name': 'Rendering charts and data'},
+            {'name': 'Building report sections'},
+            {'name': 'Final assembly'},
+        ]
+        total_steps = len(steps)
+
+        def _progress(step_idx, step_name):
+            if progress_callback:
+                progress_callback(step_idx, total_steps, step_name)
+
+        _progress(1, steps[0]['name'])
+
         target_url = scan_result.get('target_url', 'N/A')
         crawl_results = scan_result.get('crawl_results', {})
         ai_analysis = scan_result.get('ai_analysis')
@@ -1187,20 +1736,51 @@ class SecurityReportGenerator:
                    key=lambda x: ({'Critical': 0, 'High': 1, 'Medium': 2, 'Low': 3, 'Info': 4}.get(x.get('severity', 'Info'), 5),
                                    x.get('type', '')))
         )
+        all_findings = self._add_compliance_mapping(all_findings)
+        all_findings = self._add_remediation_advice(all_findings)
+
+        _progress(2, steps[1]['name'])
 
         summary = self._gen_summary(all_findings)
         score = self._calc_score(summary)
         risk = 'CRITICAL' if score < 30 else 'HIGH' if score < 50 else 'MEDIUM' if score < 80 else 'LOW'
+
+        _progress(3, steps[2]['name'])
 
         chartjs_script = _embed_chartjs()
         sev_bars = _render_fallback_bars(summary, self.COLORS)
         comp_bars = _render_fallback_compliance(summary, self.COLORS)
         findings_with_idx = list(enumerate(all_findings, 1))
 
+        _progress(4, steps[3]['name'])
+
         exec_summary = self._render_exec_summary(
             summary, score, risk, findings_with_idx, all_findings,
             target_url, duration, methodologies, timestamp
         )
+
+        _progress(5, steps[4]['name'])
+        _progress(6, steps[5]['name'])
+
+        coverage_html = self._render_coverage(crawl_results)
+        trend_html = self._render_trend_chart()
+
+        _progress(7, steps[6]['name'])
+
+        _save_scan_entry({
+            'target': target_url,
+            'timestamp': timestamp,
+            'score': score,
+            'risk': risk,
+            'total': len(all_findings),
+            'critical': summary.get('Critical', 0),
+            'high': summary.get('High', 0),
+            'medium': summary.get('Medium', 0),
+            'low': summary.get('Low', 0),
+            'info': summary.get('Info', 0),
+        })
+
+        _progress(8, steps[7]['name'])
 
         return HTML_TEMPLATE.format(
             CSS=CSS,
@@ -1225,7 +1805,46 @@ class SecurityReportGenerator:
             FINDINGS=self._render_findings(all_findings),
             CRAWL=self._render_crawl(crawl_results),
             METHODOLOGY=self._render_methodology(methodologies),
+            COVERAGE=coverage_html,
+            TREND_CHART=trend_html,
         )
+
+    def _add_compliance_mapping(self, findings):
+        """Attach deep compliance mapping to each finding based on its type."""
+        for f in findings:
+            ftype = f.get('type', '')
+            existing = f.get('compliance', [])
+            if not isinstance(existing, list):
+                existing = []
+            tags = set(existing)
+            for vuln_key, mapping in COMPLIANCE_MAPPING_DEEP.items():
+                if vuln_key.lower() in ftype.lower() or ftype.lower() in vuln_key.lower():
+                    for framework, controls in mapping.items():
+                        for c in controls:
+                            tags.add(f'{framework} {c}')
+            f['compliance'] = sorted(tags)
+        return findings
+
+    def _add_remediation_advice(self, findings):
+        """Attach remediation steps with code examples to each finding."""
+        for f in findings:
+            ftype = f.get('type', '')
+            existing_rem = f.get('remediation', [])
+            if not isinstance(existing_rem, list):
+                existing_rem = []
+            existing_set = set(existing_rem)
+
+            for vuln_key, advice in REMEDIATION_ADVICE.items():
+                if vuln_key.lower() in ftype.lower() or ftype.lower() in vuln_key.lower():
+                    existing_set.add(advice['summary'])
+                    for lang, code in advice.get('code_examples', {}).items():
+                        existing_set.add(f'{lang}: {code}')
+                    break
+
+            if existing_set:
+                f['remediation'] = list(existing_set)
+
+        return findings
 
     def _deduplicate(self, f_list):
         seen = set()
@@ -1291,7 +1910,56 @@ class SecurityReportGenerator:
         for _ in fws:
             failed = min(12, max(0, int(fail_score * 0.3)))
             pcts.append(round((12 - failed) / 12 * 100))
-        return json.dumps({'severity': sev_counts, 'compliance_labels': fws, 'compliance_pcts': pcts})
+        history = _load_scan_history()
+        trend_labels = [h.get('timestamp', '')[-8:] for h in history[-5:]]
+        trend_data = [h.get('score', 0) for h in history[-5:]]
+        return json.dumps({
+            'severity': sev_counts,
+            'compliance_labels': fws,
+            'compliance_pcts': pcts,
+            'trend_labels': trend_labels,
+            'trend_data': trend_data,
+        })
+
+    def _render_coverage(self, crawl_results):
+        if not crawl_results:
+            return ''
+        pages = crawl_results.get('pages', [])
+        forms = crawl_results.get('forms', [])
+        endpoints = crawl_results.get('endpoints', set())
+        js_files = crawl_results.get('js_files', [])
+        params = sum(len(f.get('inputs', [])) for f in forms)
+        return f'''<div class="chart-section" style="margin-bottom:24px;">
+<h3>Coverage Metrics</h3>
+<div class="dashboard" style="margin-bottom:0;">
+<div class="kpi"><div class="num" style="color:var(--accent)">{len(pages)}</div><div class="label">Pages Scanned</div></div>
+<div class="kpi"><div class="num" style="color:var(--accent)">{len(endpoints)}</div><div class="label">Endpoints</div></div>
+<div class="kpi"><div class="num" style="color:var(--accent)">{len(forms)}</div><div class="label">Forms</div></div>
+<div class="kpi"><div class="num" style="color:var(--accent)">{params}</div><div class="label">Parameters</div></div>
+<div class="kpi"><div class="num" style="color:var(--accent)">{len(js_files)}</div><div class="label">JS Files</div></div>
+</div></div>'''
+
+    def _render_trend_chart(self):
+        history = _load_scan_history()
+        if len(history) < 2:
+            return ''
+        recent = history[-5:]
+        labels = [h.get('timestamp', '') for h in recent]
+        short_labels = [l[-8:] if len(l) >= 8 else l for l in labels]
+        scores = [h.get('score', 0) for h in recent]
+        bars_html = ''
+        max_s = max(scores) or 100
+        for i, (lb, sc) in enumerate(zip(short_labels, scores)):
+            pct = round(sc / max_s * 100) if max_s else 0
+            color = '#22c55e' if sc >= 70 else '#eab308' if sc >= 40 else '#ef4444'
+            bars_html += f'''<div class="chart-row">
+<span class="lbl" style="width:auto;min-width:60px;">{lb}</span>
+<div class="track"><div class="fill" style="width:{pct}%;background:{color}">{sc}</div></div>
+</div>'''
+        return f'''<div class="chart-section">
+<h3>Security Score Trend (Last {len(recent)} Scans)</h3>
+<div class="chart-bars">{bars_html}</div>
+</div>'''
 
     def _render_exec_summary(self, summary, score, risk, findings_with_idx, all_findings,
                              target_url, duration, methodologies, timestamp):
@@ -1382,6 +2050,7 @@ class SecurityReportGenerator:
 <h3>
 <span>All Findings Summary</span>
 <div class="table-controls">
+<input type="text" id="tableSearch" placeholder="Search table..." oninput="filterTable()" style="background:var(--bg3);border:1px solid var(--border);color:var(--text);padding:6px 12px;border-radius:6px;font-size:0.82em;">
 <select id="tableSevFilter" onchange="filterTable()">{sels}</select>
 <span class="findings-count" id="tableCount">Showing {len(all_findings)} findings</span>
 </div>

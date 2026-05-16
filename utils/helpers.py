@@ -1,6 +1,8 @@
 import re
 import json
 import socket
+import logging
+import sys
 from urllib.parse import urlparse, urljoin
 from datetime import datetime
 from contextlib import contextmanager
@@ -131,3 +133,24 @@ def safe_tpe(max_workers=10):
         yield executor
     finally:
         executor.shutdown(wait=False)
+
+
+class StructuredLogger:
+    def __init__(self, name='cehpoint', level=logging.INFO):
+        self.logger = logging.getLogger(name)
+        self.logger.setLevel(level)
+        if not self.logger.handlers:
+            handler = logging.StreamHandler(sys.stdout)
+            handler.setFormatter(logging.Formatter('%(message)s'))
+            self.logger.addHandler(handler)
+
+    def _log(self, level, event, **kwargs):
+        record = {'event': event, 'level': level, 'module': kwargs.pop('module', 'unknown')}
+        if kwargs:
+            record['data'] = {k: str(v)[:200] for k, v in kwargs.items()}
+        self.logger.log(getattr(logging, level.upper(), logging.INFO), json.dumps(record))
+
+    def info(self, event, **kwargs): self._log('info', event, **kwargs)
+    def warn(self, event, **kwargs): self._log('warning', event, **kwargs)
+    def error(self, event, **kwargs): self._log('error', event, **kwargs)
+    def debug(self, event, **kwargs): self._log('debug', event, **kwargs)

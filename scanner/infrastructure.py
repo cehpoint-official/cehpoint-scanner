@@ -45,6 +45,37 @@ WAF_BYPASS_ACCEPTS = [
     "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
 ]
 
+class TokenBucket:
+    def __init__(self, rate=10, burst=20):
+        self.rate = rate
+        self.burst = burst
+        self.tokens = burst
+        self.last_refill = time.monotonic()
+
+    def _refill(self):
+        now = time.monotonic()
+        elapsed = now - self.last_refill
+        self.tokens = min(self.burst, self.tokens + elapsed * self.rate)
+        self.last_refill = now
+
+    def consume(self, tokens=1):
+        self._refill()
+        if self.tokens < tokens:
+            wait = (tokens - self.tokens) / self.rate
+            time.sleep(wait)
+            self._refill()
+            self.tokens -= tokens
+            return wait
+        self.tokens -= tokens
+        return 0.0
+
+    def get_wait_time(self):
+        self._refill()
+        if self.tokens < 1:
+            return (1 - self.tokens) / self.rate
+        return 0.0
+
+
 WAF_BYPASS_CACHE_BUSTERS = [
     "t", "cache", "nocache", "rnd", "_t", "ts", "v", "ver", "rand",
 ]
@@ -87,6 +118,7 @@ class InfrastructureManager:
         self._current_ua = random.choice(USER_AGENTS)
         self._consecutive_429 = 0
         self._consecutive_ok = 0
+        self.rate_limiter = TokenBucket()
 
     def set_proxy(self, proxy_url: str):
         parsed = urlparse(proxy_url)
@@ -209,6 +241,9 @@ class InfrastructureManager:
                 self._consecutive_429 = max(0, self._consecutive_429 - 1)
                 self._consecutive_ok = 0
         return r
+
+    def wait_for_rate_limit(self, tokens=1):
+        return self.rate_limiter.consume(tokens)
 
     def get(self, url: str, **kwargs) -> requests.Response: return self.request("GET", url, **kwargs)
     def post(self, url: str, **kwargs) -> requests.Response: return self.request("POST", url, **kwargs)

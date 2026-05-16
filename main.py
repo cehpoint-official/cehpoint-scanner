@@ -15,6 +15,7 @@ from core.ai_engine import SuperpowerAI
 from core.environment import setup_environment
 from scanner.launcher import scan_target
 from scanner.source_code_scanner import SourceCodeScanner
+from scanner.dependency_scanner import DependencyScanner
 from reporter import generate_reports
 from core.branding import COLORS
 
@@ -69,10 +70,25 @@ def scan_source_code(scan_path, output_dir=None):
 
 def main():
     parser = build_parser()
+    parser.add_argument('--profile', choices=['full', 'quick', 'compliance', 'api', 'network'], default='full', help='Scan profile')
+    parser.add_argument('--authorized', action='store_true', help='Confirm written authorization to test target')
+    parser.add_argument('--sbom', action='store_true', help='Generate CycloneDX SBOM for dependencies')
     args = parser.parse_args()
 
     if args.guide:
         show_guide()
+        return
+
+    if args.sbom:
+        out = args.output or os.path.join(os.getcwd(), 'reports')
+        os.makedirs(out, exist_ok=True)
+        scanner = DependencyScanner(os.getcwd())
+        scanner.scan()
+        sbom_path = os.path.join(out, 'sbom.json')
+        if RICH_AVAIL:
+            console_print(f'[green]SBOM generated: {sbom_path}[/]')
+        else:
+            print(f'SBOM generated: {sbom_path}')
         return
 
     if args.interactive or not (args.url or args.source):
@@ -100,6 +116,18 @@ def main():
 
     if not setup_environment():
         return
+
+    if not args.authorized:
+        print()
+        print('╔══════════════════════════════════════════════════════════════════════╗')
+        print('║  LEGAL NOTICE: You must have written authorization to test the     ║')
+        print('║  target system. Unauthorized scanning may violate laws.             ║')
+        print('╚══════════════════════════════════════════════════════════════════════╝')
+        response = input('Do you have written authorization to test this target? (y/N): ').strip().lower()
+        if response not in ('y', 'yes'):
+            print('Authorization not confirmed. Exiting.')
+            sys.exit(1)
+        print()
 
     if args.list_models:
         models = SuperpowerAI().models

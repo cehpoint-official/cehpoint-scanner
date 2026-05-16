@@ -1,7 +1,7 @@
 import requests, json, re, time, base64
 from urllib.parse import urljoin, urlparse, quote
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from utils.helpers import safe_tpe
+from utils.helpers import safe_tpe, VulnSeverity
 from typing import Optional
 
 
@@ -16,6 +16,20 @@ class APIScanner:
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
             'Accept': 'application/json, text/plain, */*',
         })
+        self.findings = []
+
+    def _add_finding(self, vuln_type, severity, url, description, evidence='', methodology_tags=None, param=None):
+        finding = {
+            'type': vuln_type,
+            'severity': severity,
+            'url': url,
+            'description': description,
+            'evidence': evidence[:500] if evidence else '',
+            'methodology': methodology_tags or ['OWASP Top 10'],
+            'param': param or '',
+        }
+        if finding not in self.findings:
+            self.findings.append(finding)
 
     def scan_rest_api(self, base_path: str = '/api') -> list:
         findings = []
@@ -272,15 +286,248 @@ class APIScanner:
 
         return findings
 
+    def _check_bola_blvd(self):
+        bola_tests = [
+            '/api/users/2', '/api/users/3', '/api/orders/124',
+        ]
+        for path in bola_tests:
+            try:
+                url = urljoin(self.target_url, path)
+                resp = self.session.get(url, timeout=self.timeout, verify=False)
+                if resp.status_code == 200:
+                    self._add_finding(
+                        'BOLA - Broken Object Level Authorization',
+                        VulnSeverity.CRITICAL, url,
+                        f'Different user data accessible at {path} - IDOR vulnerability',
+                        f'Status: {resp.status_code}, Body length: {len(resp.text)}',
+                        ['OWASP Top 10', 'API Security']
+                    )
+            except:
+                pass
+
+        uuid_paths = [
+            '/api/users/550e8400-e29b-41d4-a716-446655440001',
+            '/api/orders/550e8400-e29b-41d4-a716-446655440002',
+        ]
+        for path in uuid_paths:
+            try:
+                base = path[:-1]
+                for suffix in ['2', '3', 'a', 'b', 'f']:
+                    mod_url = urljoin(self.target_url, base + suffix)
+                    resp = self.session.get(mod_url, timeout=self.timeout, verify=False)
+                    if resp.status_code == 200:
+                        self._add_finding(
+                            'BOLA - UUID IDOR',
+                            VulnSeverity.CRITICAL, mod_url,
+                            f'UUID-based resource accessible after character modification',
+                            f'Status: {resp.status_code}',
+                            ['OWASP Top 10', 'API Security']
+                        )
+                        break
+            except:
+                continue
+
+        blvd_paths = ['/api/admin', '/api/admin/users', '/admin/api/users', '/api/v1/admin']
+        for path in blvd_paths:
+            try:
+                url = urljoin(self.target_url, path)
+                resp = self.session.get(url, timeout=self.timeout, verify=False)
+                if resp.status_code == 200:
+                    self._add_finding(
+                        'BLVD - Broken Function Level Authorization',
+                        VulnSeverity.CRITICAL, url,
+                        f'Admin function accessible at {path} without elevated role',
+                        f'Status: {resp.status_code}, Body length: {len(resp.text)}',
+                        ['OWASP Top 10', 'API Security']
+                    )
+            except:
+                continue
+
+        method_tests = [
+            ('GET', '/api/admin/users'),
+            ('GET', '/api/users'),
+            ('POST', '/api/users/create'),
+        ]
+        for method, path in method_tests:
+            try:
+                url = urljoin(self.target_url, path)
+                resp = self.session.request(method, url, timeout=self.timeout, verify=False)
+                if resp.status_code == 200:
+                    self._add_finding(
+                        'BLVD - HTTP Method Privilege Escalation',
+                        VulnSeverity.CRITICAL, url,
+                        f'{method} {path} returned 200 - possible privilege escalation via method',
+                        f'Method: {method}, Status: {resp.status_code}',
+                        ['OWASP Top 10', 'API Security']
+                    )
+            except:
+                continue
+
+    def _check_mass_assignment_api(self):
+        mass_endpoints = ['/api/users', '/api/admin/users', '/api/profile', '/api/settings']
+        mass_json = {
+            'role': 'admin',
+            'is_admin': True,
+            'isActive': True,
+            'permissions': '*',
+            'isSuperuser': True,
+            'admin': True,
+        }
+        mass_form = 'role=admin&is_admin=true&permissions=*'
+
+        for path in mass_endpoints:
+            for method in ['POST', 'PUT', 'PATCH']:
+                try:
+                    url = urljoin(self.target_url, path)
+                    resp = self.session.request(method, url, json=mass_json,
+                                                timeout=self.timeout, verify=False)
+                    body = resp.text.lower()
+                    if resp.status_code in [200, 201]:
+                        injected_reflected = [k for k in mass_json if k.lower() in body]
+                        if injected_reflected:
+                            sev = VulnSeverity.CRITICAL if '"role":"admin"' in resp.text.lower() or '"is_admin":true' in resp.text.lower() else VulnSeverity.HIGH
+                            self._add_finding(
+                                'Mass Assignment API',
+                                sev, url,
+                                f'Extra fields reflected in {method} response at {path}: {injected_reflected}',
+                                f'Method: {method}, Status: {resp.status_code}, Reflected: {injected_reflected}',
+                                ['OWASP Top 10', 'API Security']
+                            )
+                except:
+                    continue
+
+                try:
+                    url = urljoin(self.target_url, path)
+                    resp = self.session.request(method, url, data=mass_form,
+                                                headers={'Content-Type': 'application/x-www-form-urlencoded'},
+                                                timeout=self.timeout, verify=False)
+                    body = resp.text.lower()
+                    if resp.status_code in [200, 201] and ('role' in body or 'is_admin' in body):
+                        self._add_finding(
+                            'Mass Assignment API (URL-Encoded)',
+                            VulnSeverity.HIGH, url,
+                            f'URL-encoded mass assignment payload reflected at {path}',
+                            f'Method: {method}, Status: {resp.status_code}',
+                            ['OWASP Top 10', 'API Security']
+                        )
+                except:
+                    continue
+
+    def _check_graphql_dos(self):
+        graphql_paths = ['/graphql', '/api/graphql', '/gql', '/query', '/api']
+        deep_query = {
+            'query': 'query { user { posts { comments { user { posts { comments { user { posts { comments { id } } } } } } } } } }'
+        }
+        alias_abuse = {
+            'query': 'query { ' + ' '.join([f'a{i}: __typename ' for i in range(50)]) + ' }'
+        }
+        introspection_recursion = {
+            'query': 'query { __schema { types { fields { type { fields { type { name } } } } } } }'
+        }
+
+        for path in graphql_paths:
+            for name, payload in [('Deep Query', deep_query), ('Alias Abuse', alias_abuse),
+                                  ('Introspection Recursion', introspection_recursion)]:
+                try:
+                    url = urljoin(self.target_url, path)
+                    resp = self.session.post(url, json=payload, timeout=self.timeout, verify=False)
+                    if resp.status_code == 500 or resp.elapsed.total_seconds() > (self.timeout - 2):
+                        self._add_finding(
+                            f'GraphQL DoS ({name})',
+                            VulnSeverity.HIGH, url,
+                            f'GraphQL endpoint vulnerable to {name} - server returned {resp.status_code} or timed out',
+                            f'Status: {resp.status_code}, Time: {resp.elapsed.total_seconds():.2f}s',
+                            ['OWASP Top 10', 'API Security']
+                        )
+                except requests.exceptions.Timeout:
+                    self._add_finding(
+                        f'GraphQL DoS ({name})',
+                        VulnSeverity.HIGH, urljoin(self.target_url, path),
+                        f'GraphQL endpoint timed out on {name} - potential denial of service',
+                        'Request timed out',
+                        ['OWASP Top 10', 'API Security']
+                    )
+                except:
+                    continue
+
+    def _check_openapi_import(self):
+        spec_paths = [
+            '/openapi.json', '/api/docs', '/swagger.json', '/api/swagger.json',
+            '/v2/api-docs', '/swagger/v1/swagger.json', '/api/v1/openapi.json',
+        ]
+        for path in spec_paths:
+            try:
+                url = urljoin(self.target_url, path)
+                resp = self.session.get(url, timeout=self.timeout, verify=False)
+                if resp.status_code == 200:
+                    try:
+                        spec = resp.json()
+                        endpoints = []
+                        if 'paths' in spec:
+                            for ep, methods in spec['paths'].items():
+                                for m in methods:
+                                    endpoints.append(f'{m.upper()} {ep}')
+                        sensitive_keywords = ['admin', 'internal', 'private', 'secret', 'config', 'debug']
+                        has_sensitive = any(k in ' '.join(endpoints).lower() for k in sensitive_keywords)
+                        sev = VulnSeverity.HIGH if has_sensitive else VulnSeverity.INFO
+                        self._add_finding(
+                            'OpenAPI Specification Exposed',
+                            sev, url,
+                            f'OpenAPI spec found at {path} with {len(endpoints)} endpoints' +
+                            (' including sensitive/admin endpoints' if has_sensitive else ''),
+                            f'Endpoints: {endpoints[:20]}',
+                            ['OWASP Top 10', 'API Security']
+                        )
+                    except:
+                        self._add_finding(
+                            'OpenAPI Specification Exposed',
+                            VulnSeverity.INFO, url,
+                            f'Potential OpenAPI spec at {path}',
+                            f'Status: {resp.status_code}',
+                            ['OWASP Top 10', 'API Security']
+                        )
+            except:
+                continue
+
+    def _check_grpc_reflection(self):
+        grpc_ports = [50051, 50052, 8080, 9090, 9000, 5005]
+        grpc_host = self.parsed.hostname or 'localhost'
+        for port in grpc_ports:
+            try:
+                url = f'http://{grpc_host}:{port}/grpc.reflection.v1alpha.ServerReflection/ServerReflectionInfo'
+                resp = self.session.post(url, json={"target": "", "list_services": "*"},
+                                         timeout=5, verify=False)
+                if resp.status_code in [200, 501, 405]:
+                    self._add_finding(
+                        'gRPC Reflection Enabled',
+                        VulnSeverity.HIGH, url,
+                        f'gRPC reflection accessible on port {port} - services can be enumerated',
+                        f'Port: {port}, Status: {resp.status_code}',
+                        ['API Security', 'gRPC Security']
+                    )
+            except:
+                continue
+
     def full_api_scan(self) -> dict:
         rest_findings = self.scan_rest_api()
         graphql_findings = self.scan_graphql()
         auth_bypass = self.test_authorization_bypass(rest_findings)
         rate_limiting = self.test_rate_limiting()
+        self._check_bola_blvd()
+        self._check_mass_assignment_api()
+        self._check_graphql_dos()
+        self._check_openapi_import()
+        self._check_grpc_reflection()
 
         return {
             'rest_api': rest_findings,
             'graphql': graphql_findings,
             'auth_bypass': auth_bypass,
             'rate_limiting': rate_limiting,
+            'bola_blvd': [f for f in self.findings if 'BOLA' in f['type'] or 'BLVD' in f['type']],
+            'mass_assignment': [f for f in self.findings if 'Mass Assignment' in f['type']],
+            'graphql_dos': [f for f in self.findings if 'GraphQL DoS' in f['type']],
+            'openapi_specs': [f for f in self.findings if 'OpenAPI' in f['type']],
+            'grpc_reflection': [f for f in self.findings if 'gRPC' in f['type']],
+            'all_findings': self.findings,
         }

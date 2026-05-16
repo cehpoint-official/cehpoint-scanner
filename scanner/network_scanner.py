@@ -422,9 +422,311 @@ class NetworkScanner:
 
         return result
 
+    def _check_weak_tls_versions(self):
+        tls_ports = [443, 8443, 9443]
+        weak_protocols = {}
+        if hasattr(ssl, 'PROTOCOL_SSLv2'):
+            weak_protocols['SSLv2'] = ssl.PROTOCOL_SSLv2
+        if hasattr(ssl, 'PROTOCOL_SSLv3'):
+            weak_protocols['SSLv3'] = ssl.PROTOCOL_SSLv3
+        weak_protocols['TLSv1.0'] = ssl.PROTOCOL_TLSv1
+        weak_protocols['TLSv1.1'] = ssl.PROTOCOL_TLSv1_1
+        for port in tls_ports:
+            for name, proto in weak_protocols.items():
+                try:
+                    ctx = ssl.SSLContext(proto)
+                    ctx.check_hostname = False
+                    ctx.verify_mode = ssl.CERT_NONE
+                    with socket.create_connection((self.ip, port), timeout=self.timeout) as sock:
+                        with ctx.wrap_socket(sock, server_hostname=self.domain) as ssock:
+                            self._add_finding(
+                                'Weak TLS Version',
+                                VulnSeverity.HIGH,
+                                f'https://{self.domain}:{port}',
+                                f'Server supports weak/obsolete protocol version: {name} on port {port}',
+                                f'Negotiated version: {ssock.version()}',
+                                ['OWASP Top 10', 'SSL/TLS Security'],
+                            )
+                except (ssl.SSLError, socket.error, OSError, AttributeError):
+                    pass
+
+    def _check_weak_cipher_suites(self):
+        tls_ports = [443, 8443, 9443]
+        weak_cipher_list = ['RC4-SHA', 'RC4-MD5', 'DES-CBC3-SHA', 'EDH-RSA-DES-CBC3-SHA']
+        export_cipher_list = ['EXP-RC4-MD5', 'EXP-DES-CBC-SHA', 'EXP-RC2-CBC-MD5', 'EXP-RC4-MD5']
+        anon_cipher_list = ['ADH-AES128-SHA', 'ADH-AES256-SHA', 'AECDH-AES128-SHA', 'ADH-RC4-MD5']
+        for port in tls_ports:
+            for cipher in weak_cipher_list:
+                try:
+                    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+                    ctx.check_hostname = False
+                    ctx.verify_mode = ssl.CERT_NONE
+                    ctx.set_ciphers(cipher)
+                    with socket.create_connection((self.ip, port), timeout=self.timeout) as sock:
+                        with ctx.wrap_socket(sock, server_hostname=self.domain) as ssock:
+                            self._add_finding(
+                                'Weak Cipher Suite',
+                                VulnSeverity.HIGH,
+                                f'https://{self.domain}:{port}',
+                                f'Server accepts weak cipher: {cipher} on port {port}',
+                                f'Negotiated cipher: {ssock.cipher()}',
+                                ['OWASP Top 10', 'SSL/TLS Security'],
+                            )
+                except (ssl.SSLError, socket.error, OSError):
+                    pass
+            for exp_cipher in export_cipher_list:
+                try:
+                    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+                    ctx.check_hostname = False
+                    ctx.verify_mode = ssl.CERT_NONE
+                    ctx.set_ciphers(exp_cipher)
+                    with socket.create_connection((self.ip, port), timeout=self.timeout) as sock:
+                        with ctx.wrap_socket(sock, server_hostname=self.domain) as ssock:
+                            self._add_finding(
+                                'FREAK Attack (CVE-2015-0204)',
+                                VulnSeverity.HIGH,
+                                f'https://{self.domain}:{port}',
+                                f'Server accepts export-grade cipher {exp_cipher} on port {port} - vulnerable to FREAK attack',
+                                f'Negotiated: {ssock.cipher()}',
+                                ['OWASP Top 10', 'SSL/TLS Security', 'CVE-2015-0204'],
+                            )
+                except (ssl.SSLError, socket.error, OSError):
+                    pass
+            for anon in anon_cipher_list:
+                try:
+                    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+                    ctx.check_hostname = False
+                    ctx.verify_mode = ssl.CERT_NONE
+                    ctx.set_ciphers(anon)
+                    with socket.create_connection((self.ip, port), timeout=self.timeout) as sock:
+                        with ctx.wrap_socket(sock, server_hostname=self.domain) as ssock:
+                            self._add_finding(
+                                'Anonymous Cipher Suite',
+                                VulnSeverity.HIGH,
+                                f'https://{self.domain}:{port}',
+                                f'Server accepts anonymous cipher {anon} on port {port} - no authentication, MITM possible',
+                                f'Negotiated: {ssock.cipher()}',
+                                ['OWASP Top 10', 'SSL/TLS Security'],
+                            )
+                except (ssl.SSLError, socket.error, OSError):
+                    pass
+
+    def _check_ocsp_stapling(self):
+        tls_ports = [443, 8443, 9443]
+        for port in tls_ports:
+            try:
+                ctx = ssl.create_default_context()
+                ctx.check_hostname = False
+                ctx.verify_mode = ssl.CERT_NONE
+                with socket.create_connection((self.ip, port), timeout=self.timeout) as sock:
+                    with ctx.wrap_socket(sock, server_hostname=self.domain) as ssock:
+                        cert = ssock.getpeercert()
+                        if not cert:
+                            continue
+                        ocsp_resp = getattr(ssock, 'ocsp_response', None)
+                        if ocsp_resp is not None:
+                            continue
+                        self._add_finding(
+                            'Missing OCSP Stapling',
+                            VulnSeverity.MEDIUM,
+                            f'https://{self.domain}:{port}',
+                            f'Server does not provide OCSP stapling on port {port} - clients must fetch CRL/OCSP independently',
+                            'No OCSP response stapled in TLS handshake',
+                            ['OWASP Top 10', 'SSL/TLS Security'],
+                        )
+                        issuer_urls = []
+                        aia = cert.get('authority_info_access', ())
+                        if aia:
+                            for entry in aia:
+                                if 'OCSP' in str(entry) or 'caIssuers' in str(entry):
+                                    issuer_urls.append(str(entry))
+                        if issuer_urls:
+                            has_ocsp_url = any('ocsp' in u.lower() for u in issuer_urls)
+                        else:
+                            has_ocsp_url = False
+                        if not has_ocsp_url:
+                            self._add_finding(
+                                'No OCSP/CRL Endpoints in Certificate',
+                                VulnSeverity.MEDIUM,
+                                f'https://{self.domain}:{port}',
+                                f'Certificate on port {port} has no OCSP or CRL distribution endpoints in Authority Information Access',
+                                f'Authority Info Access: {issuer_urls}',
+                                ['OWASP Top 10', 'SSL/TLS Security'],
+                            )
+            except (socket.error, ssl.SSLError, OSError):
+                pass
+
+    def _check_heartbleed(self):
+        tls_ports = [443, 8443, 9443]
+        for port in tls_ports:
+            try:
+                sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                sock.settimeout(self.timeout)
+                sock.connect((self.ip, port))
+                # TLS ClientHello (TLS 1.0) with Heartbeat extension
+                client_hello = bytes([
+                    0x16, 0x03, 0x01, 0x00, 0x31, 0x01, 0x00, 0x00, 0x2d, 0x03, 0x01,
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x02, 0x00, 0x0f,
+                ])
+                # Extension: Heartbeat (0x000f) - length 1 byte: mode=1 (peer allowed)
+                client_hello += bytes([0x00, 0x0f, 0x00, 0x01, 0x01])
+                # Update TLS record length
+                total_len = len(client_hello) - 5
+                client_hello = client_hello[:3] + bytes([total_len >> 8, total_len & 0xff]) + client_hello[5:]
+                # Update handshake message length
+                handshake_len = total_len - 4
+                client_hello = client_hello[:4] + bytes([handshake_len >> 16, (handshake_len >> 8) & 0xff, handshake_len & 0xff]) + client_hello[7:]
+                sock.sendall(client_hello)
+                response = sock.recv(4096)
+                if not response:
+                    sock.close()
+                    continue
+                # Send TLS Heartbeat Request with oversized payload
+                # Type: 1 (request), payload_len: 0xffff (65535), payload: empty, padding: 16 bytes
+                heartbeat_payload = bytes([0x18, 0x03, 0x01, 0x00, 0x03, 0x01, 0xff, 0xff])
+                sock.sendall(heartbeat_payload)
+                heartbeat_response = sock.recv(4096)
+                sock.close()
+                if len(heartbeat_response) > 7:
+                    self._add_finding(
+                        'Heartbleed (CVE-2014-0160)',
+                        VulnSeverity.CRITICAL,
+                        f'https://{self.domain}:{port}',
+                        f'Server on port {port} is vulnerable to Heartbleed - memory leak via oversized Heartbeat payload',
+                        f'Response length: {len(heartbeat_response)} bytes (expected ≤ 7 for empty payload)',
+                        ['OWASP Top 10', 'SSL/TLS Security', 'CVE-2014-0160'],
+                    )
+            except (socket.error, ssl.SSLError, OSError):
+                pass
+
+    def _check_freak_logjam_drown(self):
+        tls_ports = [443, 8443, 9443]
+        for port in tls_ports:
+            for exp_rsa in ['EXP-RSA-DES-CBC-SHA', 'EXP-RSA-RC4-MD5', 'EXP-EDH-RSA-DES-CBC-SHA']:
+                try:
+                    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+                    ctx.check_hostname = False
+                    ctx.verify_mode = ssl.CERT_NONE
+                    ctx.set_ciphers(exp_rsa)
+                    with socket.create_connection((self.ip, port), timeout=self.timeout) as sock:
+                        with ctx.wrap_socket(sock, server_hostname=self.domain) as ssock:
+                            self._add_finding(
+                                'FREAK Attack (CVE-2015-0204)',
+                                VulnSeverity.CRITICAL,
+                                f'https://{self.domain}:{port}',
+                                f'Server accepts RSA-export cipher {exp_rsa} on port {port} - FREAK attack possible',
+                                f'Negotiated: {ssock.cipher()}',
+                                ['OWASP Top 10', 'SSL/TLS Security', 'CVE-2015-0204'],
+                            )
+                except (ssl.SSLError, socket.error, OSError):
+                    pass
+            for exp_dhe in ['EXP-DHE-DSS-DES-CBC-SHA', 'EXP-DHE-RSA-DES-CBC-SHA', 'EXP-EDH-DSS-DES-CBC-SHA']:
+                try:
+                    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+                    ctx.check_hostname = False
+                    ctx.verify_mode = ssl.CERT_NONE
+                    ctx.set_ciphers(exp_dhe)
+                    with socket.create_connection((self.ip, port), timeout=self.timeout) as sock:
+                        with ctx.wrap_socket(sock, server_hostname=self.domain) as ssock:
+                            self._add_finding(
+                                'Logjam Attack (CVE-2015-4000)',
+                                VulnSeverity.CRITICAL,
+                                f'https://{self.domain}:{port}',
+                                f'Server accepts DHE_EXPORT cipher {exp_dhe} on port {port} - Logjam attack possible',
+                                f'Negotiated: {ssock.cipher()}',
+                                ['OWASP Top 10', 'SSL/TLS Security', 'CVE-2015-4000'],
+                            )
+                except (ssl.SSLError, socket.error, OSError):
+                    pass
+        # DROWN check via SSLv2 on port 8443 (existing logic in scan_ssl_tls)
+        if hasattr(ssl, 'PROTOCOL_SSLv2'):
+            for port in [443, 8443, 9443]:
+                try:
+                    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                    sock.settimeout(self.timeout)
+                    sock.connect((self.ip, port))
+                    try:
+                        dctx = ssl.SSLContext(ssl.PROTOCOL_SSLv2)
+                        dctx.check_hostname = False
+                        dctx.verify_mode = ssl.CERT_NONE
+                        dsock = dctx.wrap_socket(sock, server_hostname=self.domain)
+                        self._add_finding(
+                            'DROWN Attack (CVE-2016-0800)',
+                            VulnSeverity.CRITICAL,
+                            f'https://{self.domain}:{port}',
+                            f'Server supports SSLv2 on port {port} - vulnerable to DROWN attack',
+                            'SSLv2 connection succeeded',
+                            ['OWASP Top 10', 'SSL/TLS Security', 'CVE-2016-0800'],
+                        )
+                        dsock.close()
+                    except (ssl.SSLError, AttributeError):
+                        sock.close()
+                except (socket.error, OSError):
+                    pass
+
+    def _check_k8s_docker_exposure(self):
+        import requests as req
+        import warnings
+        from requests.packages.urllib3.exceptions import InsecureRequestWarning
+        warnings.simplefilter('ignore', InsecureRequestWarning)
+        k8s_endpoints = [
+            '/api/v1/namespaces',
+            '/api/v1/pods',
+            '/api/v1/nodes',
+            '/api/v1/services',
+            '/.well-known/openid-configuration',
+        ]
+        http_ports = [443, 6443, 8080, 8443, 9443, 10250, 10255]
+        for port in http_ports:
+            for endpoint in k8s_endpoints:
+                for scheme in ['https', 'http']:
+                    try:
+                        url = f'{scheme}://{self.domain}:{port}{endpoint}'
+                        resp = req.get(url, timeout=self.timeout, verify=False, allow_redirects=False)
+                        if resp.status_code == 200:
+                            self._add_finding(
+                                'Kubernetes API Exposure',
+                                VulnSeverity.CRITICAL,
+                                url,
+                                f'Kubernetes API endpoint accessible without auth at {url} - anonymous auth enabled',
+                                f'HTTP {resp.status_code}: {resp.text[:200]}',
+                                ['OWASP Top 10', 'Cloud Security', 'K8s Security'],
+                            )
+                        elif resp.status_code in (401, 403):
+                            pass
+                    except Exception:
+                        pass
+        docker_ports = [2375, 2376]
+        for port in docker_ports:
+            for docker_path in ['/version', '/containers/json', '/info']:
+                try:
+                    scheme = 'https' if port == 2376 else 'http'
+                    url = f'{scheme}://{self.domain}:{port}{docker_path}'
+                    resp = req.get(url, timeout=self.timeout, verify=False, allow_redirects=False)
+                    if resp.status_code == 200:
+                        self._add_finding(
+                            'Docker Daemon Exposure',
+                            VulnSeverity.CRITICAL,
+                            url,
+                            f'Docker daemon API accessible without auth on port {port} at {url} - container escape / RCE risk',
+                            f'HTTP {resp.status_code}: {resp.text[:200]}',
+                            ['OWASP Top 10', 'Cloud Security', 'Container Security'],
+                        )
+                except Exception:
+                    pass
+
     def full_network_scan(self) -> dict:
         target_url = f"https://{self.domain}" if self.parsed.scheme != 'http' else f"http://{self.domain}"
         self._check_security_headers(target_url)
+        self._check_weak_tls_versions()
+        self._check_weak_cipher_suites()
+        self._check_ocsp_stapling()
+        self._check_heartbleed()
+        self._check_freak_logjam_drown()
+        self._check_k8s_docker_exposure()
         return {
             'ip': self.ip,
             'domain': self.domain,
