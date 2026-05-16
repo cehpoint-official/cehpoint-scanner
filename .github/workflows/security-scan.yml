@@ -128,10 +128,10 @@ jobs:
         if: always()
         uses: slackapi/slack-github-action@v3.0.3
         with:
+          webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
+          webhook-type: incoming-webhook
           payload: |
             {"text":"Security Scan ${{ job.status }}","blocks":[{"type":"section","text":{"type":"mrkdwn","text":"*Security Scan ${{ job.status == 'success' && ':white_check_mark: Passed' || ':x: Failed' }}*\nRepository: ${{ github.repository }}\nBranch: ${{ github.ref_name }}\nEvent: ${{ github.event_name }}\nWorkflow: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"}}]}
-        env:
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
 
       - name: Upload scan reports
         uses: actions/upload-artifact@v4
