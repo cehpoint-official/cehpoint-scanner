@@ -467,6 +467,117 @@ class AuthSecurityScanner:
 
         return findings
 
+    def _check_oauth2_flow_discovery(self) -> list:
+        findings = []
+        for ep in ['/oauth/authorize', '/oauth/token', '/oauth/revoke']:
+            try:
+                url = urljoin(self.target_url, ep)
+                resp = self.session.get(url, timeout=self.timeout, verify=False)
+                if resp.status_code in [200, 302, 401, 400]:
+                    findings.append({
+                        'type': 'OAuth2 Endpoint Discovered',
+                        'severity': 'Info',
+                        'url': url,
+                        'evidence': f'OAuth2 endpoint accessible: {url} (HTTP {resp.status_code})',
+                        'confidence': 'info',
+                    })
+            except:
+                pass
+        try:
+            wk_url = urljoin(self.target_url, '/.well-known/oauth-authorization-server')
+            resp = self.session.get(wk_url, timeout=self.timeout, verify=False)
+            if resp.status_code == 200:
+                try:
+                    wk_data = resp.json()
+                    relevant = ['issuer', 'authorization_endpoint', 'token_endpoint',
+                                'jwks_uri', 'response_types_supported']
+                    found = [f for f in relevant if f in wk_data]
+                    if found:
+                        findings.append({
+                            'type': 'Well-Known OAuth Authorization Server',
+                            'severity': 'Info',
+                            'url': wk_url,
+                            'evidence': f'OAuth2 AS metadata found. Fields: {", ".join(found)}',
+                            'confidence': 'info',
+                        })
+                except:
+                    pass
+        except:
+            pass
+        return findings
+
+    def _check_oidc_token_injection(self) -> list:
+        findings = []
+
+        def _forge_jwt(sub_claim):
+            header = base64.urlsafe_b64encode(
+                json.dumps({'alg': 'HS256', 'typ': 'JWT'}).encode()
+            ).rstrip(b'=').decode()
+            payload = base64.urlsafe_b64encode(
+                json.dumps({'sub': sub_claim}).encode()
+            ).rstrip(b'=').decode()
+            sig = base64.urlsafe_b64encode(b'x').rstrip(b'=').decode()
+            return f'{header}.{payload}.{sig}'
+
+        for ep in ['/userinfo', '/me']:
+            try:
+                url = urljoin(self.target_url, ep)
+                resp = self.session.get(url, timeout=self.timeout, verify=False)
+                if resp.status_code in [200, 401, 403]:
+                    forged = _forge_jwt('admin')
+                    r = self.session.get(
+                        url,
+                        headers={'Authorization': f'Bearer {forged}'},
+                        timeout=self.timeout, verify=False
+                    )
+                    if r.status_code == 200 and len(r.text) > 0:
+                        findings.append({
+                            'type': 'OIDC Token Injection',
+                            'severity': 'Critical',
+                            'url': url,
+                            'evidence': 'Server accepted forged JWT with manipulated sub claim',
+                            'confidence': 'high',
+                        })
+            except:
+                pass
+        return findings
+
+    def _check_openid_connect_confusion(self) -> list:
+        findings = []
+        tokens = []
+        for issuer in ['https://evil.com', 'https://attacker.com', 'https://malicious.auth.com']:
+            try:
+                h = base64.urlsafe_b64encode(json.dumps({'alg': 'HS256', 'typ': 'JWT'}).encode()).rstrip(b'=').decode()
+                p = base64.urlsafe_b64encode(json.dumps({'sub': 'test', 'iss': issuer}).encode()).rstrip(b'=').decode()
+                s = base64.urlsafe_b64encode(b'x').rstrip(b'=').decode()
+                tokens.append((issuer, f'{h}.{p}.{s}'))
+            except:
+                continue
+        for ep in ['/userinfo', '/me', '/api/user', '/api/me']:
+            url = urljoin(self.target_url, ep)
+            try:
+                resp = self.session.get(url, timeout=self.timeout, verify=False)
+                if resp.status_code == 401:
+                    for issuer, token in tokens:
+                        try:
+                            r = self.session.get(
+                                url, headers={'Authorization': f'Bearer {token}'},
+                                timeout=self.timeout, verify=False
+                            )
+                            if r.status_code == 200:
+                                findings.append({
+                                    'type': 'OpenID Connect Confusion',
+                                    'severity': 'High',
+                                    'url': url,
+                                    'evidence': f'Server accepted token from foreign issuer {issuer}',
+                                    'confidence': 'high',
+                                })
+                        except:
+                            continue
+            except:
+                continue
+        return findings
+
     def full_auth_scan(self) -> list:
         all_findings = []
         all_findings.extend(self.scan_jwt())
@@ -475,4 +586,7 @@ class AuthSecurityScanner:
         all_findings.extend(self.test_oauth())
         all_findings.extend(self.test_cors())
         all_findings.extend(self.test_brute_force_protection())
+        all_findings.extend(self._check_oauth2_flow_discovery())
+        all_findings.extend(self._check_oidc_token_injection())
+        all_findings.extend(self._check_openid_connect_confusion())
         return all_findings
