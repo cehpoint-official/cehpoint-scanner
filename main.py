@@ -339,7 +339,7 @@ def generate_reports(results, output_dir=None):
     crawl_results = results['crawl_results']
     ai_analysis = results.get('ai_analysis')
 
-    out = output_dir or os.getcwd()
+    out = output_dir or os.path.join(os.getcwd(), 'reports')
     os.makedirs(out, exist_ok=True)
     ts = datetime.now().strftime('%Y%m%d_%H%M%S')
 
@@ -423,7 +423,7 @@ def scan_source_code(scan_path, output_dir=None):
         else: print(f'Invalid: {scan_path}')
         return []
 
-    out = output_dir or os.getcwd()
+    out = output_dir or os.path.join(os.getcwd(), 'reports')
     os.makedirs(out, exist_ok=True)
     ts = datetime.now().strftime('%Y%m%d_%H%M%S')
 
@@ -483,11 +483,11 @@ def interactive_menu():
     console.print()
 
     modes = [
-        ('1', 'Full Web Audit', 'Complete security assessment with all modules', 'bright_cyan'),
-        ('2', 'Quick Web Scan', 'Fast scan (recon + headers + basic injection)', 'green'),
+        ('1', 'Full Web Audit', 'Complete scan with deep recon, validation & headless browser', 'bright_cyan'),
+        ('2', 'Quick Web Scan', 'Fast scan (no deep/validate/headless)', 'green'),
         ('3', 'Source Code Audit', 'SAST scan for vulnerabilities and secrets', 'blue'),
         ('4', 'Combined Audit', 'Web + source code together', 'magenta'),
-        ('5', 'Deep Audit', 'Thorough scan with advanced recon and fuzzing', 'red'),
+        ('5', 'Deep Audit', 'Same as Full with all features enabled', 'red'),
         ('6', 'User Guide & Help', 'Learn how to use the tool effectively', 'bright_yellow'),
         ('7', 'View Methodology Coverage', 'List supported security standards', 'yellow'),
         ('8', 'Exit', 'Quit the tool', 'white'),
@@ -523,7 +523,7 @@ def interactive_menu():
         target = 'https://' + target
 
     use_ai = Confirm.ask('[bold cyan]Enable AI analysis?', default=False)
-    deep = choice in ('4', '5')
+    full = choice in ('1', '4', '5')
     methodology = 'all'
 
     if choice in ('3',):
@@ -531,7 +531,8 @@ def interactive_menu():
         scan_source_code(source)
         return
 
-    results, status = scan_target_rich(target, use_ai, deep, '', methodology)
+    results, status = scan_target_rich(target, use_ai, full, '', methodology,
+                                       validate=full, headless=full)
     show_results_summary(results, status)
 
     if Confirm.ask('[bold cyan]Generate reports?', default=True):
@@ -554,19 +555,20 @@ def show_guide():
         print(f'{BRAND["tool"]} v{BRAND["version"]} - User Guide')
         print()
         print('Modes:')
-        print('  1. Web Audit - Scan a web application for vulnerabilities')
-        print('  2. Deep Audit - Adds advanced recon + fuzzing')
+        print('  1. Web Audit - Full scan (deep recon, validation, headless)')
+        print('  2. Quick Scan - Lightweight scan (no deep/validate/headless)')
         print('  3. Source Audit - Scan source code for vulnerabilities/secrets')
         print('  4. Combined - Both web + source audit')
         print('  5. Interactive - Menu-driven mode')
         print()
-        print('Active Validation (opt-in):')
-        print('  --validate    Execute safe exploits to confirm findings')
-        print('  --headless    Use Playwright for JS rendering + DOM XSS')
+        print('All features on by default (--no-deep / --no-validate / --no-headless to disable):')
+        print('  --deep       Advanced recon (crt.sh, Wayback, dorking, buckets) + fuzzing')
+        print('  --validate   Execute safe exploits to confirm findings')
+        print('  --headless   Use Playwright for JS rendering + DOM XSS')
         print()
         print('Basic usage:')
-        print('  python main.py https://target.com')
-        print('  python main.py https://target.com --validate --headless')
+        print('  python main.py https://target.com          (full scan)')
+        print('  python main.py https://target.com --no-deep --no-validate')
         print('  python main.py --source ./project')
         print('  python main.py --interactive')
         print()
@@ -584,26 +586,26 @@ def show_guide():
         ('Getting Started', [
             'Dependencies [green]auto-install[/] on first run. No manual setup needed.',
             'Run [bold cyan]python main.py --interactive[/] for the menu-driven mode',
-            'Run [bold cyan]python main.py https://target.com[/] for a quick web audit',
+            'Run [bold cyan]python main.py https://target.com[/] for a full security audit (deep, validate, headless all on by default)',
             'Run [bold cyan]python main.py --source ./code[/] for source code analysis',
         ]),
         ('Scan Modes', [
-            '[bold]Web Audit[/] — 11-phase pipeline: recon, crawl, fuzz, network, OWASP, API, auth, injection, validation, AI',
-            '[bold]Deep Audit (--deep)[/] — Adds advanced recon (crt.sh, Wayback, dorking, cloud buckets) + fuzzing',
+            '[bold]Web Audit[/] — 11-phase pipeline: recon, crawl, fuzz, network, OWASP, API, auth, injection, validation, AI. [green]All features on by default (--no-deep / --no-validate / --no-headless to disable)[/]',
+            '[bold]Quick Scan[/] — Lightweight: basic recon, headers, crawl, injection (no deep/validate/headless)',
             '[bold]Source Audit (--source)[/] — SAST scan: 25+ vuln patterns and 20+ secret patterns, SARIF output',
             '[bold]Combined (--combined)[/] — Web + source audit in one run',
         ]),
-        ('Active Validation (opt-in)', [
-            '[bold]--validate[/] — Actively executes [bold green]safe, non-destructive[/] exploit payloads to confirm findings:',
+        ('Active Validation (enabled by default, use --no-validate / --no-headless)', [
+            '[bold]--validate[/] (default: on) — Actively executes [bold green]safe, non-destructive[/] exploit payloads to confirm findings:',
             '  • Time-based SQLi (SLEEP/WAITFOR timing measurement)',
-            '  • XSS reflection + DOM execution (via headless browser with --headless)',
+            '  • XSS reflection + DOM execution (via headless browser)',
             '  • Command injection (echo-based output detection)',
             '  • SSTI (math evaluation: {{7*7}}, ${7*7}, etc.)',
             '  • LFI (read /etc/passwd, win.ini, PHP filter)',
             '  • SSRF (internal service probes: 127.0.0.1, cloud metadata)',
             '  • Open redirect, CRLF injection, JWT decode, GraphQL introspection',
             '  • Cloud bucket accessibility, rate limiting absence, NoSQLi',
-            '[bold]--headless[/] — Uses Playwright headless Chromium for:',
+            '[bold]--headless[/] (default: on) — Uses Playwright headless Chromium for:',
             '  • JavaScript rendering during crawling (SPA support)',
             '  • DOM-based XSS validation (detects actual JS execution)',
             '  • SPA route discovery (clicks links, monitors URL changes)',
@@ -632,14 +634,17 @@ def show_guide():
             '[dim]python main.py [url] [options][/]',
             '  [cyan]url[/]              Target URL for scanning (positional)',
             '  [cyan]--source, -s[/]     Source code directory for SAST',
-            '  [cyan]--deep[/]           Deep scan (advanced recon, fuzzing, deeper crawl)',
+            '  [cyan]--deep[/]           Deep scan (advanced recon, fuzzing); [dim]default: on[/]',
+            '  [cyan]--no-deep[/]        Disable advanced recon & fuzzing',
+            '  [cyan]--validate[/]       Active exploit execution; [dim]default: on[/]',
+            '  [cyan]--no-validate[/]    Disable active exploit validation',
+            '  [cyan]--headless[/]       Headless browser (Playwright); [dim]default: on[/]',
+            '  [cyan]--no-headless[/]    Disable headless browser',
             '  [cyan]--no-ai[/]          Disable AI-powered analysis',
             '  [cyan]--output, -o[/]     Output directory for reports',
             '  [cyan]--cookie[/]         Session cookie for authenticated scanning',
             '  [cyan]--auth-header[/]    Custom authorization header',
             '  [cyan]--methodology, -m[/] Testing methodology filter (all/owasp/asvs/wstg/nist/ptes/osstmm)',
-            '  [cyan]--validate[/]       Active exploit execution to confirm findings',
-            '  [cyan]--headless[/]       Headless browser (Playwright) for JS rendering + DOM XSS',
             '  [cyan]--sarif[/]          Generate SARIF output for CI/CD',
             '  [cyan]--combined[/]       Combined web + source code audit',
             '  [cyan]--list-methodologies[/]  List supported testing methodologies',
@@ -649,23 +654,22 @@ def show_guide():
             '  [cyan]--version[/]        Show tool version',
         ]),
         ('Command Examples', [
-            '[dim]python main.py https://example.com[/]',
-            '[dim]python main.py https://example.com --deep[/]',
-            '[dim]python main.py https://example.com --validate[/]',
-            '[dim]python main.py https://example.com --validate --headless[/]',
-            '[dim]python main.py https://example.com --deep --validate --headless[/]',
+            '[dim]python main.py https://example.com[/]               [green]Full scan (deep+validate+headless)[/]',
+            '[dim]python main.py https://example.com --no-deep[/]      [green]Skip advanced recon & fuzzing[/]',
+            '[dim]python main.py https://example.com --no-validate[/]  [green]Skip active exploit validation[/]',
+            '[dim]python main.py https://example.com --no-headless[/]  [green]Skip JS rendering[/]',
             '[dim]python main.py https://example.com -m owasp --no-ai[/]',
-            '[dim]python main.py https://example.com --cookie "session=abc123" --validate[/]',
+            '[dim]python main.py https://example.com --cookie "session=abc123"[/]',
             '[dim]python main.py --source ./myapp --sarif[/]',
             '[dim]python main.py https://example.com --source ./myapp --combined[/]',
             '[dim]python main.py --interactive[/]',
         ]),
         ('Tips', [
-            'Use [bold]--validate[/] with [bold]--headless[/] for the most thorough verification',
+            'Deep scan, active validation, and headless browser are all [bold]ON by default[/] in full web scans',
+            'Use [bold]--no-deep[/], [bold]--no-validate[/], [bold]--no-headless[/] to disable any feature',
             'Set your OpenRouter key in [bold].env[/] to enable AI analysis',
-            'Use [bold]--deep[/] for comprehensive scans on production targets',
             'All dependencies auto-install — just run the tool',
-            'Reports are saved as HTML, JSON, and DOCX in the current directory',
+            'Reports are saved as HTML, JSON, and DOCX in the [bold]reports/[/] folder',
             'For CI/CD: use [bold]--sarif[/] and [bold]--output ./reports[/]',
         ]),
     ]
@@ -693,11 +697,10 @@ def main():
 ═══════════════════════════════════════════════════════════════
 
 QUICK EXAMPLES:
-  python main.py https://target.com                        Basic web audit
-  python main.py https://target.com --deep                 Deep scan (advanced recon + fuzzing)
-  python main.py https://target.com --validate             Active exploit execution to confirm findings
-  python main.py https://target.com --headless             JavaScript rendering via Playwright
-  python main.py https://target.com --validate --headless  Full active validation with JS rendering
+  python main.py https://target.com                        Full scan (deep + validate + headless)
+  python main.py https://target.com --no-deep              Skip advanced recon / fuzzing
+  python main.py https://target.com --no-validate          Skip active exploit validation
+  python main.py https://target.com --no-headless          Skip JS rendering / SPA crawl
   python main.py https://target.com --cookie "session=id"  Authenticated scanning
   python main.py https://target.com -m owasp               OWASP Top 10 methodology only
   python main.py --source ./project                        SAST source code audit
@@ -708,7 +711,8 @@ QUICK EXAMPLES:
 FLAG CATEGORIES:
   [Scan Control]
     url              Target URL (positional)
-    --deep           Advanced recon, fuzzing, deeper crawling
+    --deep           Advanced recon, fuzzing, deeper crawling (default: on)
+    --no-deep        Disable advanced recon & fuzzing
     --source, -s     Source code directory for SAST audit
     --combined       Web + source code audit together
     --methodology,-m Testing methodology: all, owasp, asvs, wstg, nist, ptes, osstmm
@@ -718,8 +722,10 @@ FLAG CATEGORIES:
     --auth-header    Custom authorization header
 
   [Active Validation]
-    --validate       Execute safe exploit payloads to confirm Critical/High findings
-    --headless       Use Playwright for JS rendering, SPA crawling, DOM XSS detection
+    --validate       Active exploit validation to confirm findings (default: on)
+    --no-validate    Disable active exploit validation
+    --headless       Headless browser for JS rendering, SPA crawl, DOM XSS (default: on)
+    --no-headless    Disable headless browser
 
   [AI & Analysis]
     --no-ai          Disable AI-powered analysis
@@ -737,14 +743,14 @@ FLAG CATEGORIES:
 
 DEPENDENCIES:
   All dependencies auto-install on first run. No manual pip install needed.
-  For --headless: Playwright + Chromium auto-install on first use.
+  Headless browser (Playwright + Chromium) auto-installs on first use (enabled by default).
 
 REPO:  {BRAND['repo']}
         """
     )
     parser.add_argument('url', nargs='?', help='Target URL for security audit')
     parser.add_argument('--source', '-s', help='Source code directory for SAST audit')
-    parser.add_argument('--deep', action='store_true', help='Deep scan: advanced recon, fuzzing, thorough testing')
+    parser.add_argument('--deep', action=argparse.BooleanOptionalAction, default=True, help='Deep scan (use --no-deep to disable advanced recon/fuzzing)')
     parser.add_argument('--no-ai', action='store_true', help='Disable AI-powered analysis')
     parser.add_argument('--output', '-o', help='Output directory for reports')
     parser.add_argument('--interactive', '-i', action='store_true', help='Interactive configuration mode')
@@ -762,10 +768,10 @@ REPO:  {BRAND['repo']}
                        help='Generate SARIF output for CI/CD integration')
     parser.add_argument('--combined', action='store_true',
                        help='Run combined web + source code audit')
-    parser.add_argument('--validate', action='store_true',
-                       help='Actively execute exploit payloads to confirm findings (opt-in, only for Critical/High)')
-    parser.add_argument('--headless', action='store_true',
-                       help='Use headless browser (Playwright) for JavaScript rendering, SPA crawling, and DOM XSS validation')
+    parser.add_argument('--validate', action=argparse.BooleanOptionalAction, default=True,
+                        help='Active exploit validation (use --no-validate to disable)')
+    parser.add_argument('--headless', action=argparse.BooleanOptionalAction, default=True,
+                        help='Headless browser (use --no-headless to disable JS rendering)')
     parser.add_argument('--version', action='version', version=f'v{BRAND["version"]}')
 
     args = parser.parse_args()
@@ -810,7 +816,7 @@ REPO:  {BRAND['repo']}
                 print(f'  - {m}')
         return
 
-    out = args.output or os.getcwd()
+    out = args.output or os.path.join(os.getcwd(), 'reports')
 
     if args.url and args.source and args.combined:
         results, status = scan_target(args.url, not args.no_ai, args.deep, out, args.methodology,

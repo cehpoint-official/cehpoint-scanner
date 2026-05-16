@@ -14,6 +14,7 @@ env/
 *.env.local
 
 # Reports / scan output
+reports/
 security_report_*.html
 findings_*.json
 source_scan_*.json
@@ -32,6 +33,7 @@ output/
 *.swp
 *.swo
 *~
+~$*
 .DS_Store
 Thumbs.db
 
