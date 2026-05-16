@@ -11,25 +11,14 @@ BRAND = {
     'repo': 'https://github.com/colourfulhacker/cehpoint-scanner',
 }
 
-HEADER_LOGO = r"""
-  8888888888888888888888888888888888888888888888888888888888888
-  88.                      88.                        .88
-  88  ,adPPYba, 88     88 88  88,dPYba,,adPYba,    . 88
-  88  I8[    "" 88     88 88  88P'   '88'    '8a    8888
-  88   `"Y8ba,  88     88 88  88      88      88     88
-  88  aa    ]8I 88     88 88  88      88      88     88
-  88  `"YbbdP"' 88888888 88  88      88      88    .8888.
-  88                                                    88
-  8888888888888888888888888888888888888888888888888888888888888
-"""
+BANNER = f"""[bold bright_cyan]                      C E H P O I N T[/]
+[dim]   ================================================[/]
+[white]              Enterprise Security Scanner[/]
+[cyan]           Autonomous Penetration Testing Platform[/]
+[dim]                         v{BRAND['version']}[/]
 
-BANNER = f"""
-{HEADER_LOGO}
-  [bold bright_cyan]{BRAND['tool']} v{BRAND['version']}[/]
-  [dim]by {BRAND['author']} - {BRAND['company']}[/]
-  [italic]{BRAND['tagline']}[/]
-
-  [dim]{BRAND['subtag']}[/]
+[bold green]+[/] [white]OWASP Top 10[/]  [bold green]+[/] [white]API Security[/]  [bold green]+[/] [white]Network[/]
+[bold green]+[/] [white]SAST[/]  [bold green]+[/] [white]Auth Audit[/]  [bold green]+[/] [white]AI Analysis[/]  [bold green]+[/] [white]35+ Types[/]
 """
 
 COLORS = {
