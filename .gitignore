@@ -17,6 +17,7 @@ env/
 reports/
 security_report_*.html
 findings_*.json
+findings_*.csv
 source_scan_*.json
 source_scan_*.sarif
 security_report_*.docx

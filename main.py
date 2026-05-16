@@ -333,6 +333,27 @@ def show_results_summary(results, status):
               f'Info: {stats.get("Info",0)} | Total: {len(findings)}')
         print(f'Duration: {duration:.1f}s')
 
+def _generate_csv(findings):
+    import csv, io
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(['Type', 'Severity', 'URL', 'Description', 'Evidence', 'CVSS Score',
+                     'Verified', 'Category', 'Methodology'])
+    for f in findings:
+        writer.writerow([
+            f.get('type', ''),
+            f.get('severity', ''),
+            f.get('url', ''),
+            f.get('description', ''),
+            f.get('evidence', '')[:200],
+            f.get('cvss', {}).get('score', ''),
+            f.get('verified', ''),
+            f.get('category', ''),
+            '; '.join(f.get('methodology', [])),
+        ])
+    return buf.getvalue()
+
+
 def generate_reports(results, output_dir=None):
     target_url = results['target']
     findings = results['findings']
@@ -362,12 +383,16 @@ def generate_reports(results, output_dir=None):
 
     docx_path = docx_gen.save(os.path.join(out, f'security_report_{ts}.docx'))
 
+    csv_path = os.path.join(out, f'findings_{ts}.csv')
+    with open(csv_path, 'w', newline='') as f:
+        f.write(_generate_csv(findings))
+
     if RICH_AVAIL:
         t = Table(title=f'[{COLORS["accent"]}]Generated Reports[/]', box=box.ROUNDED, title_style='bold')
         t.add_column('Format', style='cyan', width=8)
         t.add_column('Path', style='green')
         t.add_column('Size', style='dim', justify='right')
-        for path, label in [(html_path, 'HTML'), (json_path, 'JSON'), (docx_path, 'DOCX')]:
+        for path, label in [(html_path, 'HTML'), (json_path, 'JSON'), (docx_path, 'DOCX'), (csv_path, 'CSV')]:
             try: size = f'{os.path.getsize(path) / 1024:.1f} KB'
             except: size = '-'
             t.add_row(f'📄 {label}', path, size)
@@ -375,9 +400,9 @@ def generate_reports(results, output_dir=None):
         console.print(Panel(t, border_style='bright_cyan', box=box.ROUNDED))
         console.print()
     else:
-        print(f'\nReports:\n  HTML: {html_path}\n  JSON: {json_path}\n  DOCX: {docx_path}')
+        print(f'\nReports:\n  HTML: {html_path}\n  JSON: {json_path}\n  DOCX: {docx_path}\n  CSV: {csv_path}')
 
-    return {'html': html_path, 'json': json_path, 'docx': docx_path}
+    return {'html': html_path, 'json': json_path, 'docx': docx_path, 'csv': csv_path}
 
 def show_finding_details(findings, sev_filter=None):
     if not RICH_AVAIL or not findings:

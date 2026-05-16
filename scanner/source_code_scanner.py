@@ -31,6 +31,18 @@ SECRET_PATTERNS = {
     'Redis URI': (r'redis://[^"\'\s]*:[^"\'\s]*@[^"\'\s]+', 'Redis connection with password'),
     'Telegram Bot Token': (r'[0-9]{8,10}:[A-Za-z0-9_-]{35}', 'Telegram bot token grants message API access'),
     'Docker Password': (r'(?i)docker[_-]?password\s*[=:]\s*["\'][^"\']+["\']', 'Docker registry credentials'),
+    'Stripe API Key': (r'(?i)sk_live_[0-9a-zA-Z]{24,}', 'Stripe live secret key - can process payments'),
+    'Twilio Token': (r'(?i)(twilio|account_sid|auth_token)\s*[=:]\s*["\'][A-Za-z0-9]{32,}["\']', 'Twilio API credentials'),
+    'SendGrid API Key': (r'(?i)SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}', 'SendGrid API key - email service access'),
+    'npm Token': (r'(?i)npm_[A-Za-z0-9]{36,}', 'npm access token - can publish packages'),
+    'GitLab Token': (r'(?i)glpat-[A-Za-z0-9\-_]{20,}', 'GitLab personal access token'),
+    'Discord Bot Token': (r'[A-Za-z0-9_-]{23,28}\.[A-Za-z0-9_-]{6,7}\.[A-Za-z0-9_-]{27}', 'Discord bot token - full API access'),
+    'Firebase URL': (r'https://[A-Za-z0-9_-]+\.firebaseio\.com', 'Firebase database URL (may be unsecured)'),
+    'Azure Key': (r'(?i)(azure|AZURE)_[A-Za-z0-9_]{10,40}["\']?\s*[:=]\s*["\'][A-Za-z0-9_/\+=]{20,}', 'Azure service credentials'),
+    'Pypi Token': (r'(?i)pypi[A-Za-z0-9_-]{20,}', 'PyPI API token - can publish packages'),
+    'SSH Key': (r'(?i)-----BEGIN .* PRIVATE KEY-----[\s\S]*?-----END .* PRIVATE KEY-----', 'SSH private key embedded in source'),
+    'npmRC Auth': (r'(?i)_auth\s*=\s*[A-Za-z0-9+/]{20,}={0,2}', 'npm .npmrc auth token'),
+    'Cloudflare Token': (r'(?i)CF[-_]?[A-Z][A-Za-z0-9_-]{20,}', 'Cloudflare API token - can modify DNS/settings'),
 }
 
 VULN_PATTERNS = {
@@ -146,6 +158,51 @@ VULN_PATTERNS = {
         r'(?i)(render_template_string|Template\(|template\.render|\.render\().*\$?\w+',
         'Dynamic template rendering with user input. Server-Side Template Injection.',
         'SSTI', 'Critical'
+    ),
+    'LDAP Injection': (
+        r'(?i)(ldap_search|ldap_list|ldap_read|ldap_bind)\s*\(.*\$_\w+',
+        'User input in LDAP query. Can bypass authentication or enumerate entries.',
+        'LDAP Injection', 'High'
+    ),
+    'XML External Entity (XXE)': (
+        r'(?i)(simplexml_load_file|domxml|xml_parse|xml_parser_create)\s*\(.*\$_\w+',
+        'XML parsing with user-controlled input. Can lead to XXE.',
+        'XXE', 'High'
+    ),
+    'Open Redirect': (
+        r'(?i)(header\s*\(\s*["\']Location:.*?\.\s*\$|redirect\s*\(.*?\$)',
+        'User-controlled redirect target. Can be used for phishing.',
+        'Open Redirect', 'Medium'
+    ),
+    'Mass Assignment': (
+        r'(?i)(update_attributes|assign_attributes|fill\s*\(|Model::create\s*\(|\.save\s*\().*\$_\w+',
+        'Mass assignment with user input. Can modify protected attributes.',
+        'Mass Assignment', 'High'
+    ),
+    'Server-Side Request Forgery': (
+        r'(?i)(file_get_contents|curl_exec|fsockopen|fopen)\s*\(.*\$_\w+',
+        'User input used in URL/file fetch functions. SSRF risk.',
+        'SSRF', 'High'
+    ),
+    'CRLF Injection': (
+        r'(?i)(%0d|%0a|\\\\r\\\\n)\s*\.\s*\$_\w+',
+        'CRLF sequences with user input in HTTP headers. Log injection risk.',
+        'CRLF Injection', 'Medium'
+    ),
+    'Hardcoded Admin Credentials': (
+        r'(?i)(admin.*password|root.*password).*["\'][^"\']{4,}["\']',
+        'Hardcoded admin/root credentials in source code.',
+        'Hardcoded Credentials', 'Critical'
+    ),
+    'Insufficient Logging': (
+        r'(?i)(except\s*:\s*pass|except\s+Exception:\s*pass|//\s*todo.*log|#\s*todo.*log)',
+        'Silent exception handling suppresses errors needed for audit logging.',
+        'Security Misconfiguration', 'Low'
+    ),
+    'Insecure Session': (
+        r'(?i)(session\.cookie_secure\s*=\s*False|session\.cookie_httponly\s*=\s*False|SESSION_COOKIE_SECURE\s*=\s*False)',
+        'Session cookie missing Secure/HttpOnly flags.',
+        'Insecure Session Management', 'High'
     ),
 }
 

@@ -89,6 +89,12 @@ class CVSS3Calculator:
             'Directory Listing': {'av': 'N', 'ac': 'L', 'pr': 'N', 'ui': 'N', 's': 'U', 'c': 'L', 'i': 'N', 'a': 'N'},
             'Hardcoded Secret': {'av': 'N', 'ac': 'L', 'pr': 'N', 'ui': 'N', 's': 'U', 'c': 'H', 'i': 'H', 'a': 'N'},
             'Insecure Crypto': {'av': 'N', 'ac': 'L', 'pr': 'N', 'ui': 'N', 's': 'U', 'c': 'H', 'i': 'N', 'a': 'N'},
+            'XXE': {'av': 'N', 'ac': 'L', 'pr': 'N', 'ui': 'R', 's': 'U', 'c': 'H', 'i': 'L', 'a': 'N'},
+            'Open Redirect': {'av': 'N', 'ac': 'L', 'pr': 'N', 'ui': 'R', 's': 'U', 'c': 'N', 'i': 'N', 'a': 'N'},
+            'Mass Assignment': {'av': 'N', 'ac': 'L', 'pr': 'N', 'ui': 'N', 's': 'U', 'c': 'H', 'i': 'H', 'a': 'L'},
+            'Insecure Session Management': {'av': 'N', 'ac': 'L', 'pr': 'N', 'ui': 'R', 's': 'U', 'c': 'H', 'i': 'N', 'a': 'N'},
+            'Hardcoded Credentials': {'av': 'N', 'ac': 'L', 'pr': 'N', 'ui': 'N', 's': 'U', 'c': 'H', 'i': 'H', 'a': 'H'},
+            'CRLF Injection': {'av': 'N', 'ac': 'L', 'pr': 'N', 'ui': 'R', 's': 'U', 'c': 'N', 'i': 'L', 'a': 'N'},
         }
 
         params = defaults.get(vuln_type, defaults['Security Misconfiguration'])
@@ -156,6 +162,13 @@ BUSINESS_IMPACT = {
     'Deserialization': 'RCE, denial of service, authentication bypass, data tampering',
     'Insecure Crypto': 'Data decryption, man-in-the-middle, credential harvesting',
     'Hardcoded Secret': 'Full account compromise, infrastructure access, supply chain attack',
+    'XXE': 'Internal file disclosure, SSRF pivot, denial of service, sensitive data exfiltration',
+    'Open Redirect': 'Phishing campaigns, session token theft, malware distribution, reputational damage',
+    'Mass Assignment': 'Privilege escalation, data tampering, unauthorized modification of protected attributes',
+    'Insecure Session Management': 'Session hijacking, account takeover, replay attacks, credential theft',
+    'Hardcoded Credentials': 'Full system compromise, lateral movement, persistent backdoor access',
+    'CRLF Injection': 'Log injection, HTTP response splitting, cache poisoning, XSS chaining',
+    'NoSQL Injection': 'Authentication bypass, data tampering, unauthorized data access, privilege escalation',
 }
 
 REMEDIATION = {
@@ -192,6 +205,26 @@ REMEDIATION = {
     'Hardcoded Secrets': ['Use environment variables or vault solutions',
         'Implement secret scanning in CI/CD', 'Rotate exposed credentials immediately',
         'Use managed identity services where possible'],
+    'XXE': ['Disable XML external entity processing in XML parsers',
+        'Use less complex data formats like JSON', 'Validate and sanitize XML input',
+        'Configure XML parsers to reject DTDs'],
+    'Open Redirect': ['Use allowlist of valid redirect destinations',
+        'Avoid user input in redirect URLs', 'Use relative URLs only',
+        'Require user confirmation for external redirects'],
+    'Mass Assignment': ['Use allowlist of mass-assignable attributes',
+        'Implement DTOs/ViewModels instead of binding entities directly',
+        'Use read-only properties for protected fields'],
+    'Insecure Session Management': ['Set Secure and HttpOnly flags on cookies',
+        'Use SameSite=Strict or SameSite=Lax', 'Implement short session timeouts',
+        'Regenerate session ID after login'],
+    'Hardcoded Credentials': ['Remove credentials from source code',
+        'Use environment variables or secret vaults', 'Rotate all exposed credentials immediately',
+        'Implement credential scanning in pre-commit hooks'],
+    'CRLF Injection': ['Sanitize user input in HTTP headers',
+        'Use dedicated header-setting functions', 'Encode CRLF characters',
+        'Use allowlist for header values'],
+    'NoSQL Injection': ['Use parameterized NoSQL queries', 'Validate and sanitize all user input',
+        'Use ORM/ODM abstractions', 'Implement strict schema validation'],
 }
 
 COMPLIANCE_MAP = {
@@ -206,4 +239,11 @@ COMPLIANCE_MAP = {
     'Insecure Crypto': ['PCI-DSS 4.1', 'OWASP Top 10 A02', 'CWE-326', 'NIST SP 800-53 SC-13'],
     'Hardcoded Secrets': ['PCI-DSS 8.2', 'OWASP Top 10 A07', 'CWE-798', 'NIST SP 800-53 IA-5'],
     'Security Misconfiguration': ['PCI-DSS 2.2', 'OWASP Top 10 A05', 'CWE-16', 'NIST SP 800-53 CM-6'],
+    'XXE': ['OWASP Top 10 A05', 'CWE-611', 'NIST SP 800-53 SI-10'],
+    'Open Redirect': ['OWASP Top 10 A01', 'CWE-601', 'NIST SP 800-53 AC-4'],
+    'Mass Assignment': ['OWASP Top 10 A01', 'CWE-915', 'NIST SP 800-53 AC-6'],
+    'Insecure Session Management': ['OWASP Top 10 A07', 'CWE-539', 'PCI-DSS 6.5.10', 'NIST SP 800-53 AC-7'],
+    'Hardcoded Credentials': ['PCI-DSS 8.2', 'OWASP Top 10 A07', 'CWE-798', 'NIST SP 800-53 IA-5'],
+    'CRLF Injection': ['CWE-93', 'NIST SP 800-53 SI-10'],
+    'NoSQL Injection': ['OWASP Top 10 A03', 'CWE-943', 'NIST SP 800-53 SI-10'],
 }

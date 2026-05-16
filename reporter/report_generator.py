@@ -131,6 +131,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
 <title>{TITLE}</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 <style>{CSS}</style>
 </head>
 <body>
@@ -187,7 +188,16 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 </div>
 </div>
 
-{CHART}
+<div class="chart-section" style="display:flex;flex-wrap:wrap;gap:20px;">
+<div style="flex:1;min-width:280px;background:var(--bg2);border:1px solid var(--border);border-radius:16px;padding:20px;">
+<h3 style="margin-bottom:12px;font-size:1em;">Severity Distribution</h3>
+<canvas id="severityChart" height="200"></canvas>
+</div>
+<div style="flex:1;min-width:280px;background:var(--bg2);border:1px solid var(--border);border-radius:16px;padding:20px;">
+<h3 style="margin-bottom:12px;font-size:1em;">Compliance Coverage</h3>
+<canvas id="complianceChart" height="200"></canvas>
+</div>
+</div>
 
 {COMPLIANCE}
 
@@ -209,6 +219,8 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 </div>
 
 <script>
+const CHART_DATA = {CHART_DATA};
+
 function toggleTheme() {{
   const html = document.documentElement;
   const current = html.getAttribute('data-theme');
@@ -216,10 +228,68 @@ function toggleTheme() {{
   html.setAttribute('data-theme', next);
   localStorage.setItem('theme', next);
 }}
+
 (function() {{
   const saved = localStorage.getItem('theme');
   if (saved) document.documentElement.setAttribute('data-theme', saved);
 }})();
+
+function initCharts() {{
+  const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+  const gridColor = isDark ? 'rgba(148,163,184,0.2)' : 'rgba(71,85,105,0.2)';
+  const textColor = isDark ? '#94a3b8' : '#475569';
+
+  const sevCtx = document.getElementById('severityChart');
+  if (sevCtx) {{
+    new Chart(sevCtx, {{
+      type: 'bar',
+      data: {{
+        labels: ['Critical', 'High', 'Medium', 'Low', 'Info'],
+        datasets: [{{
+          label: 'Findings',
+          data: CHART_DATA.severity,
+          backgroundColor: ['#ef4444', '#f59e0b', '#eab308', '#06b6d4', '#64748b'],
+          borderRadius: 6,
+        }}]
+      }},
+      options: {{
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {{ legend: {{ display: false }} }},
+        scales: {{
+          y: {{ beginAtZero: true, ticks: {{ color: textColor, stepSize: 1 }}, grid: {{ color: gridColor }} }},
+          x: {{ ticks: {{ color: textColor }}, grid: {{ display: false }} }}
+        }}
+      }}
+    }});
+  }}
+
+  const compCtx = document.getElementById('complianceChart');
+  if (compCtx) {{
+    new Chart(compCtx, {{
+      type: 'radar',
+      data: {{
+        labels: CHART_DATA.compliance_labels,
+        datasets: [{{
+          label: 'Compliance %',
+          data: CHART_DATA.compliance_pcts,
+          backgroundColor: 'rgba(59,130,246,0.2)',
+          borderColor: '#3b82f6',
+          pointBackgroundColor: '#3b82f6',
+          pointRadius: 4,
+        }}]
+      }},
+      options: {{
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {{
+          r: {{ min: 0, max: 100, ticks: {{ color: textColor, stepSize: 20 }}, grid: {{ color: gridColor }}, pointLabels: {{ color: textColor }} }}
+        }},
+        plugins: {{ legend: {{ display: false }} }}
+      }}
+    }});
+  }}
+}}
 
 function filterFindings() {{
   const search = document.getElementById('search').value.toLowerCase();
@@ -259,6 +329,7 @@ document.querySelectorAll('.finding-header').forEach(h => {{
   }});
 }});
 
+initCharts();
 filterFindings();
 </script>
 </body>
@@ -305,7 +376,7 @@ class ReportGenerator:
             DASHBOARD=self._render_kpis(summary, score, risk),
             RING=self._render_ring(score, risk),
             SCORE_DETAILS=self._render_score_details(summary, score),
-            CHART=self._render_chart(summary),
+            CHART_DATA=self._render_chart_data(summary),
             COMPLIANCE=self._render_compliance(summary),
             AI_ANALYSIS=self._render_ai(),
             FINDINGS=self._render_findings(),
@@ -357,17 +428,17 @@ class ReportGenerator:
 <p>Cross-Verification: <strong style="color:#22c55e">{verified} verified</strong> &bull; <strong style="color:#ef4444">{unverified} unverified</strong></p>
 <p><strong>{pages}</strong> pages crawled &bull; <strong>{forms}</strong> forms discovered</p>'''
 
-    def _render_chart(self, s):
-        total = sum(s.values()) or 1
-        bars = ''
-        for sev in ['Critical', 'High', 'Medium', 'Low', 'Info']:
-            cnt = s.get(sev, 0)
-            pct = round(cnt / total * 100)
-            bars += f'''<div class="chart-row" data-severity="{sev}">
-<span class="lbl">{sev}</span>
-<div class="track"><div class="fill" style="width:{pct}%;background:{self.COLORS[sev]}">{cnt if cnt > 0 else ''}</div></div>
-<span class="cnt">{cnt}</span></div>'''
-        return f'<div class="chart-section"><h3>Severity Distribution</h3><div class="chart-bars">{bars}</div></div>'
+    def _render_chart_data(self, s):
+        sev_counts = [s.get(k, 0) for k in ['Critical', 'High', 'Medium', 'Low', 'Info']]
+        fws = {'PCI DSS': 12, 'GDPR': 8, 'HIPAA': 10, 'ISO 27001': 14, 'SOC 2': 9}
+        sw = {'Critical': 3, 'High': 2, 'Medium': 1, 'Low': 0.5, 'Info': 0}
+        fail_score = sum(sw.get(sev, 0) * cnt for sev, cnt in s.items())
+        labels = list(fws.keys())
+        pcts = []
+        for name, total_ctl in fws.items():
+            failed = min(total_ctl, max(0, int(fail_score * 0.3)))
+            pcts.append(round((total_ctl - failed) / total_ctl * 100))
+        return _json.dumps({'severity': sev_counts, 'compliance_labels': labels, 'compliance_pcts': pcts})
 
     def _render_compliance(self, s):
         fws = {'PCI DSS': 12, 'GDPR': 8, 'HIPAA': 10, 'ISO 27001': 14, 'SOC 2': 9}
