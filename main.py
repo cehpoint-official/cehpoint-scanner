@@ -2,46 +2,17 @@
 import os, sys, json, argparse, warnings, socket, time
 from datetime import datetime
 
-# Auto-install missing dependencies before any third-party imports
-from core.dependency_manager import ensure_dependencies
-ensure_dependencies(quiet=True)
-
-# Auto-create .env template if missing
-if not os.path.exists('.env') and not os.path.exists('.env.example'):
-    with open('.env', 'w') as f:
-        f.write('# Cehpoint Scanner Configuration\n')
-        f.write('# Get your free API key at: https://openrouter.ai/keys\n')
-        f.write(f'OPENROUTER_API_KEY=your_api_key_here\n')
-    print(f'[+] Created .env template — set your OPENROUTER_API_KEY to enable AI analysis')
-elif not os.path.exists('.env') and os.path.exists('.env.example'):
-    import shutil
-    shutil.copy('.env.example', '.env')
-    print(f'[+] Created .env from .env.example')
-
-from dotenv import load_dotenv
+from core.dependency_manager import ensure_dependencies, ensure_playwright
+from dotenv import load_dotenv, set_key
 load_dotenv()
 warnings.filterwarnings('ignore')
 import urllib3; urllib3.disable_warnings()
-
-# Prompt for API key if still placeholder
-api_key = os.getenv('OPENROUTER_API_KEY', '')
-if not api_key or api_key == 'your_api_key_here':
-    try:
-        from rich.prompt import Prompt
-        ans = Prompt.ask('[bold yellow]OpenRouter API key not set. Enter one now (or press Enter to skip)', default='')
-        if ans.strip():
-            with open('.env', 'w') as f:
-                f.write('# Cehpoint Scanner Configuration\n')
-                f.write(f'OPENROUTER_API_KEY={ans.strip()}\n')
-            os.environ['OPENROUTER_API_KEY'] = ans.strip()
-            print('[green]✓ API key saved to .env[/]')
-    except:
-        print('Set OPENROUTER_API_KEY in .env for AI analysis')
 
 from scanner.orchestrator import ScanOrchestrator
 from scanner.source_code_scanner import SourceCodeScanner
 from reporter.report_generator import ReportGenerator
 from reporter.docx_reporter import DocxReportGenerator
+from reporter.sarif_exporter import SARIFExporter
 from core.ai_engine import SuperpowerAI
 from core.branding import BRAND, BANNER, COLORS, PHASE_ICONS, PHASE_DESCRIPTIONS, SEVERITY_SYMBOLS
 
@@ -88,7 +59,7 @@ def phase_icon_by_key(key):
 
 def scan_target_rich(target_url, use_ai, deep_scan, output_dir, methodology,
                      cookie=None, auth_header=None, validate=False, headless=False,
-                     proxy=None):
+                     proxy=None, username=None, password=None):
     import threading as _th
     load_dotenv()
 
@@ -228,12 +199,21 @@ def results_from_error(orchestrator, target_url, status):
 
 def scan_target(target_url, use_ai=True, deep_scan=False, output_dir=None, methodology='all',
                 cookie=None, auth_header=None, validate=False, headless=False,
-                proxy=None):
+                proxy=None, username=None, password=None):
+    if username and password:
+        from scanner.form_authenticator import FormAuthenticator
+        auth = FormAuthenticator(target_url, username, password)
+        result = auth.authenticate()
+        if result:
+            cookie = '; '.join(f'{k}={v}' for k, v in result.get('cookies', {}).items())
+            print(f'[+] Form login successful — session cookie acquired')
+        else:
+            print(f'[-] Form login failed — continuing without authentication')
+
     if RICH_AVAIL:
         return scan_target_rich(target_url, use_ai, deep_scan, output_dir, methodology,
-                               cookie=cookie, auth_header=auth_header, validate=validate,
-                               headless=headless)
-
+                                cookie=cookie, auth_header=auth_header, validate=validate,
+                                headless=headless)
     load_dotenv()
     print(f'Target: {target_url}  Methodology: {methodology.upper()}')
     orchestrator = ScanOrchestrator(target_url, deep_scan=deep_scan,
@@ -402,6 +382,15 @@ def generate_reports(results, output_dir=None, pdf=False):
     with open(json_path, 'w') as f:
         json.dump(json.loads(report_gen.generate_json_report()), f, indent=2)
 
+    jsonl_path = os.path.join(out, f'findings_{ts}.jsonl')
+    with open(jsonl_path, 'w') as f:
+        for finding in findings:
+            f.write(json.dumps(finding) + '\n')
+
+    sarif_exporter = SARIFExporter()
+    sarif_path = os.path.join(out, f'findings_{ts}.sarif')
+    sarif_exporter.export_to_file(findings, target_url, sarif_path)
+
     docx_path = docx_gen.save(os.path.join(out, f'security_report_{ts}.docx'))
 
     csv_path = os.path.join(out, f'findings_{ts}.csv')
@@ -418,7 +407,7 @@ def generate_reports(results, output_dir=None, pdf=False):
         t.add_column('Format', style='cyan', width=8)
         t.add_column('Path', style='green')
         t.add_column('Size', style='dim', justify='right')
-        items = [(html_path, 'HTML'), (json_path, 'JSON'), (docx_path, 'DOCX'), (csv_path, 'CSV')]
+        items = [(html_path, 'HTML'), (json_path, 'JSON'), (jsonl_path, 'JSONL'), (sarif_path, 'SARIF'), (docx_path, 'DOCX'), (csv_path, 'CSV')]
         if pdf_path:
             items.append((pdf_path, 'PDF'))
         for path, label in items:
@@ -429,11 +418,11 @@ def generate_reports(results, output_dir=None, pdf=False):
         console.print(Panel(t, border_style='bright_cyan', box=box.ROUNDED))
         console.print()
     else:
-        print(f'\nReports:\n  HTML: {html_path}\n  JSON: {json_path}\n  DOCX: {docx_path}\n  CSV: {csv_path}')
+        print(f'\nReports:\n  HTML: {html_path}\n  JSON: {json_path}\n  JSONL: {jsonl_path}\n  SARIF: {sarif_path}\n  DOCX: {docx_path}\n  CSV: {csv_path}')
         if pdf_path:
             print(f'  PDF: {pdf_path}')
 
-    return {'html': html_path, 'json': json_path, 'docx': docx_path, 'csv': csv_path, 'pdf': pdf_path}
+    return {'html': html_path, 'json': json_path, 'jsonl': jsonl_path, 'sarif': sarif_path, 'docx': docx_path, 'csv': csv_path, 'pdf': pdf_path}
 
 def show_finding_details(findings, sev_filter=None):
     if not RICH_AVAIL or not findings:
@@ -702,6 +691,8 @@ def show_guide():
             '  [cyan]--output, -o[/]     Output directory for reports',
             '  [cyan]--cookie[/]         Session cookie for authenticated scanning',
             '  [cyan]--auth-header[/]    Custom authorization header',
+            '  [cyan]--username[/]       Username for form-based login authentication',
+            '  [cyan]--password[/]       Password for form-based login authentication',
             '  [cyan]--methodology, -m[/] Testing methodology filter (all/owasp/asvs/wstg/nist/ptes/osstmm)',
             '  [cyan]--sarif[/]          Generate SARIF output for CI/CD',
             '  [cyan]--pdf[/]            Generate PDF report',
@@ -745,6 +736,68 @@ def show_guide():
         console.print(Panel(t, border_style='blue', box=box.SQUARE, padding=(1, 2)))
 
     console.print(f'[dim]{BRAND["company"]} — {BRAND["author"]} — {BRAND["website"]} — github.com/{BRAND["github"]}[/]')
+
+def setup_environment():
+    if not RICH_AVAIL:
+        return True
+
+    env_path = '.env'
+    if not os.path.exists(env_path):
+        with open(env_path, 'w') as f:
+            f.write('# Cehpoint Scanner Configuration\n')
+            f.write('# Get your free API key at: https://openrouter.ai/keys\n')
+            f.write('OPENROUTER_API_KEY=\n')
+        console.print(f'[dim]Created .env configuration file[/]')
+
+    api_key = os.getenv('OPENROUTER_API_KEY', '')
+    if not api_key or api_key == 'your_api_key_here':
+        from rich.prompt import Prompt
+        ans = Prompt.ask(
+            '[bold yellow]OpenRouter API key[/] (optional, press Enter to skip)\n'
+            '[dim]Get one free at https://openrouter.ai/keys — enables AI analysis[/]',
+            default=''
+        )
+        if ans.strip():
+            set_key(env_path, 'OPENROUTER_API_KEY', ans.strip())
+            os.environ['OPENROUTER_API_KEY'] = ans.strip()
+            api_key = ans.strip()
+            console.print('[green]  ✓ API key saved to .env[/]')
+
+    with Progress(SpinnerColumn(spinner_name='dots12', style='bright_cyan'),
+                  TextColumn('[bold]{task.description}'),
+                  transient=True, console=console) as p:
+        p.add_task('[cyan]Checking dependencies...', total=None)
+        ensure_dependencies(quiet=True)
+    console.print('[green]  ✓ Dependencies verified[/]')
+
+    playwright_needed = '--pdf' in sys.argv or '--headless' in sys.argv or '-i' in sys.argv
+    if playwright_needed or not playwright_needed:
+        try:
+            import playwright
+        except ImportError:
+            with Progress(SpinnerColumn(spinner_name='dots12', style='bright_cyan'),
+                          TextColumn('[bold]{task.description}'),
+                          transient=True, console=console) as p:
+                p.add_task('[cyan]Installing Playwright browser engine (~150MB)...', total=None)
+                ensure_playwright(quiet=True)
+            console.print('[green]  ✓ Playwright Chromium installed[/]')
+
+    t = Table.grid(padding=(0, 2))
+    t.add_column(style='green', width=4)
+    t.add_column(style='dim')
+    t.add_row('', f'[bold]Setup Complete[/]')
+    t.add_row('  ✓', f'API Key: [{"green" if api_key else "yellow"}]{"Configured" if api_key else "Not set (fallback mode)"}[/]')
+    t.add_row('  ✓', f'Dependencies: [green]Installed[/]')
+    t.add_row('  ✓', f'Reports: [dim]./reports/[/]')
+    t.add_row('', '')
+
+    from rich.prompt import Confirm
+    ready = Confirm.ask('[bold bright_cyan]Ready to start scanning?[/]', default=True)
+    if ready:
+        console.print()
+        return True
+    console.print('[yellow]Exiting. Run again when ready.[/]')
+    return False
 
 def main():
     parser = argparse.ArgumentParser(
@@ -822,6 +875,8 @@ REPO:  {BRAND['repo']}
     parser.add_argument('--guide', '-g', action='store_true', help='Show user guide')
     parser.add_argument('--cookie', help='Session cookie for authenticated scanning (e.g. "session=abc123")')
     parser.add_argument('--auth-header', help='Custom auth header (e.g. "Authorization: Bearer xyz")')
+    parser.add_argument('--username', help='Username for form-based login authentication')
+    parser.add_argument('--password', help='Password for form-based login authentication')
     parser.add_argument('--methodology', '-m', default='all',
                        choices=['all', 'owasp', 'asvs', 'wstg', 'nist', 'ptes', 'osstmm'],
                        help='Testing methodology to apply')
@@ -870,6 +925,9 @@ REPO:  {BRAND['repo']}
 
     show_banner()
 
+    if not setup_environment():
+        return
+
     if args.list_models:
         models = SuperpowerAI().models
         if RICH_AVAIL:
@@ -889,7 +947,7 @@ REPO:  {BRAND['repo']}
         results, status = scan_target(args.url, not args.no_ai, args.deep, out, args.methodology,
                                       cookie=args.cookie, auth_header=args.auth_header,
                                       validate=args.validate, headless=args.headless,
-                                      proxy=args.proxy)
+                                      proxy=args.proxy, username=args.username, password=args.password)
         show_results_summary(results, status)
         generate_reports(results, out, pdf=args.pdf)
         scan_source_code(args.source, out)
@@ -900,7 +958,7 @@ REPO:  {BRAND['repo']}
         results, status = scan_target(args.url, not args.no_ai, args.deep, out, args.methodology,
                                       cookie=args.cookie, auth_header=args.auth_header,
                                       validate=args.validate, headless=args.headless,
-                                      proxy=args.proxy)
+                                      proxy=args.proxy, username=args.username, password=args.password)
         show_results_summary(results, status)
         generate_reports(results, out, pdf=args.pdf)
 

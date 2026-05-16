@@ -79,11 +79,14 @@ class InfrastructureManager:
             "pacing_delay": 0.5,
             "rotate_on_request": True,
             "verify_ssl": False,
+            "adaptive_rate_limit": True,
         }
         if config:
             self.config.update(config)
         self._session = None
         self._current_ua = random.choice(USER_AGENTS)
+        self._consecutive_429 = 0
+        self._consecutive_ok = 0
 
     def set_proxy(self, proxy_url: str):
         parsed = urlparse(proxy_url)
@@ -192,8 +195,20 @@ class InfrastructureManager:
         combined.update(bypass_headers)
         timeout = kwargs.pop("timeout", self.config["global_timeout"])
         if self.config.get("pacing_delay", 0) > 0:
-            time.sleep(self.config["pacing_delay"])
-        return session.request(method=method, url=url, headers=combined, timeout=timeout, **kwargs)
+            delay = self.config["pacing_delay"]
+            if self._consecutive_429 > 0:
+                delay *= (2 ** self._consecutive_429)
+            time.sleep(min(delay, 30))
+        r = session.request(method=method, url=url, headers=combined, timeout=timeout, **kwargs)
+        if r.status_code == 429:
+            self._consecutive_429 += 1
+            self._consecutive_ok = 0
+        else:
+            self._consecutive_ok += 1
+            if self._consecutive_ok > 10:
+                self._consecutive_429 = max(0, self._consecutive_429 - 1)
+                self._consecutive_ok = 0
+        return r
 
     def get(self, url: str, **kwargs) -> requests.Response: return self.request("GET", url, **kwargs)
     def post(self, url: str, **kwargs) -> requests.Response: return self.request("POST", url, **kwargs)

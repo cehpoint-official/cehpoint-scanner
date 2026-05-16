@@ -22,6 +22,7 @@ from scanner.verifier import FindingVerifier
 from scanner.vulnerability_scanner import VulnerabilityScanner
 from scanner.exploit_validator import ExploitValidator
 from scanner.dependency_scanner import DependencyScanner
+from scanner.oast_detector import OASTDetector
 from core.headless_browser import HeadlessBrowser
 
 cvss_calc = CVSS3Calculator()
@@ -60,6 +61,7 @@ class ScanOrchestrator:
         self.verification_stats = {'verified': 0, 'unverified': 0, 'total': 0}
         self.headless_browser = None
         self.exploit_validator = None
+        self.oast = OASTDetector()
         if proxy:
             self.infrastructure.set_proxy(proxy)
         if validate:
@@ -145,6 +147,8 @@ class ScanOrchestrator:
                 pass
 
         self._run_phase('injection', self._phase_injection, progress_callback)
+
+        self._run_phase('oast', self._phase_oast, progress_callback)
 
         self._run_phase('dependency_scan', self._phase_dependency_scan, progress_callback)
 
@@ -549,6 +553,54 @@ class ScanOrchestrator:
                 extra=f
             )
         return dep_findings
+
+    def _phase_oast(self) -> dict:
+        self.live_detail = 'Setting up OAST callback detection for blind XXE/SSRF...'
+        cb = self.oast.generate_callback_url()
+        self.live_detail = f'OAST callback URL: {cb["http"][:50]}...'
+
+        xxe_payloads = self.oast.generate_xxe_payload(cb['http'])
+        ssrf_payloads = self.oast.generate_ssrf_payload(cb['http'])
+
+        blind_findings = []
+
+        for page in (self.crawl_results.get('pages', []) or []):
+            url = page.get('url', '')
+            if not url:
+                continue
+            for xxe in [xxe_payloads['direct'], xxe_payloads['blind']]:
+                try:
+                    r = self.infrastructure.get_session().post(
+                        url, data=xxe, timeout=min(self.timeout, 10),
+                        headers={'Content-Type': 'application/xml'}
+                    )
+                except:
+                    pass
+            for ssrf_url in ssrf_payloads[:3]:
+                try:
+                    r = self.infrastructure.get_session().get(
+                        url, params={'url': ssrf_url, 'file': ssrf_url},
+                        timeout=min(self.timeout, 5)
+                    )
+                except:
+                    pass
+
+        self.live_detail = 'Waiting for OAST callbacks...'
+        callbacks = self.oast.verify_blind(None, poll_delay=15)
+
+        if callbacks:
+            for cb_event in callbacks:
+                self._add_finding(
+                    'Out-of-Band Interaction Detected (Blind XXE/SSRF)', VulnSeverity.CRITICAL,
+                    self.target_url,
+                    f'OOB callback received from {cb_event.get("ip", "unknown")} via {cb_event.get("method", "unknown")} to {cb_event.get("path", "unknown")}',
+                    f'Callback: {json.dumps(cb_event)[:200]}',
+                    methodology_tags=['OWASP Top 10', 'OWASP WSTG', 'NIST SP 800-115']
+                )
+                blind_findings.append(cb_event)
+
+        self.oast.cleanup()
+        return {'callbacks': blind_findings, 'callback_url': cb}
 
     def _phase_ai(self):
         if not self.use_ai:

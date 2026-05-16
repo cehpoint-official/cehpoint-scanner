@@ -1,7 +1,14 @@
 import json
 import os
+import base64
 from datetime import datetime
 from utils.helpers import html_escape
+
+try:
+    import requests
+    HAS_REQUESTS = True
+except ImportError:
+    HAS_REQUESTS = False
 
 
 CSS = """
@@ -10,7 +17,7 @@ CSS = """
   --bg: #0b0f1a; --bg2: #111827; --bg3: #1a2332; --border: #1e293b;
   --text: #e2e8f0; --text2: #94a3b8; --text3: #64748b;
   --accent: #3b82f6; --accent2: #2563eb; --danger: #ef4444;
-  --success: #22c55e; --warning: #f59e0b; --info: #06b6d4;
+  --success: #22c55e; --warning: #f59e0b; --info: #06b6d4; --purple: #a78bfa;
 }
 [data-theme="light"] {
   --bg: #f8fafc; --bg2: #ffffff; --bg3: #f1f5f9; --border: #e2e8f0;
@@ -19,7 +26,15 @@ CSS = """
 body { font-family: 'Inter','Segoe UI',system-ui,sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; }
 .container { max-width: 1280px; margin: 0 auto; padding: 0 24px; }
 
-/* Header */
+/* ===== ANIMATIONS ===== */
+@keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes slideIn { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.6; } }
+@keyframes countUp { from { opacity: 0; transform: scale(0.5); } to { opacity: 1; transform: scale(1); } }
+.anim-fade { animation: fadeIn 0.4s ease forwards; }
+.anim-slide { animation: slideIn 0.3s ease forwards; }
+
+/* ===== HERO ===== */
 .hero { background: linear-gradient(135deg,#0a0e1a 0%,#0f1a2e 50%,#0a0e1a 100%); padding: 50px 0 35px; border-bottom: 1px solid var(--border); position: relative; overflow: hidden; }
 .hero::before { content: ''; position: absolute; top: -50%; left: -50%; width: 200%; height: 200%; background: radial-gradient(circle at 30% 50%,rgba(59,130,246,0.08) 0%,transparent 60%),radial-gradient(circle at 70% 50%,rgba(239,68,68,0.05) 0%,transparent 60%); }
 .hero .logo-text { font-size: 1em; font-weight: 700; letter-spacing: .15em; color: var(--accent); margin-bottom: 4px; position: relative; }
@@ -29,7 +44,28 @@ body { font-family: 'Inter','Segoe UI',system-ui,sans-serif; background: var(--b
 .hero .meta-bar { display: flex; flex-wrap: wrap; gap: 8px; position: relative; }
 .hero .meta-bar span { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); padding: 6px 14px; border-radius: 8px; font-size: 0.82em; color: var(--text2); }
 
-/* Controls */
+/* ===== EXECUTIVE SUMMARY ===== */
+.exec-summary { background: var(--bg2); border: 1px solid var(--border); border-radius: 16px; padding: 28px; margin-bottom: 24px; animation: fadeIn 0.5s ease; }
+.exec-summary h2 { font-size: 1.2em; font-weight: 700; margin-bottom: 18px; color: var(--text); display: flex; align-items: center; gap: 10px; }
+.exec-summary h2::before { content: '\\26A0'; font-size: 1.2em; }
+.summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin-bottom: 18px; }
+.summary-card { background: var(--bg3); border: 1px solid var(--border); border-radius: 10px; padding: 16px; transition: transform 0.2s; }
+.summary-card:hover { transform: translateY(-2px); }
+.summary-card .s-label { font-size: 0.72em; text-transform: uppercase; letter-spacing: .05em; color: var(--text3); margin-bottom: 4px; }
+.summary-card .s-value { font-size: 1.6em; font-weight: 700; color: var(--text); }
+.summary-card .s-sub { font-size: 0.78em; color: var(--text2); margin-top: 2px; }
+.summary-breakdown { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.sev-dot { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 20px; font-size: 0.82em; font-weight: 600; background: var(--bg3); border: 1px solid var(--border); }
+.sev-dot .dot { width: 10px; height: 10px; border-radius: 50%; }
+.top-findings { margin-top: 14px; }
+.top-findings h4 { font-size: 0.82em; text-transform: uppercase; letter-spacing: .05em; color: var(--text3); margin-bottom: 8px; }
+.top-finding-item { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 0.85em; }
+.top-finding-item:last-child { border-bottom: none; }
+.top-finding-item .tf-idx { width: 22px; height: 22px; border-radius: 50%; background: var(--bg3); display: flex; align-items: center; justify-content: center; font-size: 0.75em; font-weight: 700; color: var(--text2); flex-shrink: 0; }
+.top-finding-item .tf-type { flex: 1; color: var(--text); }
+.top-finding-item .tf-sev { font-size: 0.78em; font-weight: 600; padding: 2px 8px; border-radius: 10px; }
+
+/* ===== CONTROLS ===== */
 .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 24px 0; padding: 16px 20px; background: var(--bg2); border: 1px solid var(--border); border-radius: 12px; }
 .controls input, .controls select { background: var(--bg3); border: 1px solid var(--border); color: var(--text); padding: 8px 14px; border-radius: 8px; font-size: 0.9em; }
 .controls input:focus, .controls select:focus { outline: none; border-color: var(--accent); }
@@ -38,14 +74,14 @@ body { font-family: 'Inter','Segoe UI',system-ui,sans-serif; background: var(--b
 .theme-btn:hover { border-color: var(--accent); }
 .count-badge { font-size: 0.85em; color: var(--text2); }
 
-/* Dashboard */
+/* ===== DASHBOARD ===== */
 .dashboard { display: grid; grid-template-columns: repeat(auto-fit,minmax(160px,1fr)); gap: 12px; margin-bottom: 28px; }
-.kpi { background: var(--bg2); border: 1px solid var(--border); border-radius: 12px; padding: 18px; text-align: center; transition: .3s; }
+.kpi { background: var(--bg2); border: 1px solid var(--border); border-radius: 12px; padding: 18px; text-align: center; transition: .3s; animation: fadeIn 0.4s ease forwards; }
 .kpi:hover { transform: translateY(-2px); box-shadow: 0 8px 25px rgba(0,0,0,0.2); }
 .kpi .num { font-size: 2em; font-weight: 700; }
 .kpi .label { font-size: 0.78em; color: var(--text2); text-transform: uppercase; letter-spacing: .05em; margin-top: 4px; }
 
-/* Score ring */
+/* ===== SCORE RING ===== */
 .score-section { display: flex; gap: 30px; align-items: center; flex-wrap: wrap; background: var(--bg2); border: 1px solid var(--border); border-radius: 16px; padding: 30px; margin-bottom: 28px; }
 .ring { width: 130px; height: 130px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 2.4em; font-weight: 800; position: relative; flex-shrink: 0; }
 .ring svg { position: absolute; top: 0; left: 0; transform: rotate(-90deg); }
@@ -56,9 +92,13 @@ body { font-family: 'Inter','Segoe UI',system-ui,sans-serif; background: var(--b
 .score-details p { margin: 4px 0; color: var(--text2); font-size: 0.92em; }
 .score-details strong { color: var(--text); }
 
-/* Severity chart */
+/* ===== CHARTS ===== */
 .chart-section { background: var(--bg2); border: 1px solid var(--border); border-radius: 16px; padding: 24px; margin-bottom: 28px; }
 .chart-section h3 { font-size: 1.1em; font-weight: 600; margin-bottom: 16px; color: var(--text); }
+.chart-fallback { display: none; }
+.chart-fallback.active { display: block; }
+.chart-canvas-wrap { position: relative; }
+.chart-canvas-wrap.hidden { display: none; }
 .chart-bars { display: flex; flex-direction: column; gap: 8px; }
 .chart-row { display: flex; align-items: center; gap: 12px; }
 .chart-row .lbl { width: 70px; font-size: 0.85em; color: var(--text2); }
@@ -66,7 +106,26 @@ body { font-family: 'Inter','Segoe UI',system-ui,sans-serif; background: var(--b
 .chart-row .fill { height: 100%; border-radius: 6px; display: flex; align-items: center; padding-left: 10px; color: #fff; font-size: 0.78em; font-weight: 600; transition: width 1s ease; min-width: 0; }
 .chart-row .cnt { width: 30px; text-align: right; font-weight: 600; color: var(--text2); }
 
-/* Findings list */
+/* ===== FINDINGS TABLE ===== */
+.findings-table-wrap { overflow-x: auto; margin-bottom: 28px; background: var(--bg2); border: 1px solid var(--border); border-radius: 16px; padding: 20px; animation: fadeIn 0.5s ease; }
+.findings-table-wrap h3 { font-size: 1.1em; font-weight: 600; margin-bottom: 14px; color: var(--text); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.table-controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.table-controls select { background: var(--bg3); border: 1px solid var(--border); color: var(--text); padding: 6px 12px; border-radius: 6px; font-size: 0.82em; }
+.table-controls select:focus { outline: none; border-color: var(--accent); }
+.findings-table { width: 100%; border-collapse: collapse; font-size: 0.85em; }
+.findings-table th { text-align: left; padding: 10px 12px; background: var(--bg3); color: var(--text2); font-weight: 600; font-size: 0.78em; text-transform: uppercase; letter-spacing: .04em; border-bottom: 2px solid var(--border); cursor: pointer; user-select: none; white-space: nowrap; position: relative; }
+.findings-table th:hover { color: var(--text); }
+.findings-table th .sort-arrow { margin-left: 4px; opacity: 0.4; }
+.findings-table th.sorted .sort-arrow { opacity: 1; color: var(--accent); }
+.findings-table td { padding: 10px 12px; border-bottom: 1px solid var(--border); color: var(--text); vertical-align: middle; }
+.findings-table tr:hover td { background: rgba(59,130,246,0.03); }
+.findings-table .sev-badge { display: inline-block; padding: 2px 10px; border-radius: 12px; font-size: 0.75em; font-weight: 700; text-transform: uppercase; color: #fff; }
+.findings-table .url-cell { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text2); }
+.findings-table .desc-cell { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text2); }
+.findings-table .v-icon { font-size: 1em; }
+.findings-table .findings-count { font-size: 0.82em; color: var(--text2); padding: 6px 0; }
+
+/* ===== FINDINGS LIST ===== */
 .findings { display: flex; flex-direction: column; gap: 12px; margin-bottom: 28px; }
 .finding { background: var(--bg2); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; transition: .2s; display: none; }
 .finding.show { display: block; }
@@ -80,7 +139,6 @@ body { font-family: 'Inter','Segoe UI',system-ui,sans-serif; background: var(--b
 .verified-badge { padding: 2px 8px; border-radius: 10px; font-size: 0.65em; font-weight: 600; white-space: nowrap; margin-left: 6px; }
 .tag { display: inline-flex; padding: 2px 8px; border-radius: 4px; font-size: 0.72em; background: var(--bg3); color: var(--text2); border: 1px solid var(--border); margin: 1px; }
 
-/* Finding body */
 .finding-body { padding: 0 20px 20px; display: none; }
 .finding-body.open { display: block; }
 .section { margin-bottom: 14px; }
@@ -95,43 +153,195 @@ body { font-family: 'Inter','Segoe UI',system-ui,sans-serif; background: var(--b
 .g-item .l { font-size: 0.7em; color: var(--text3); text-transform: uppercase; }
 .g-item .v { font-weight: 600; font-size: 0.9em; color: var(--text); }
 
-/* AI Box */
+/* ===== TIMELINE / ATTACK CHAIN ===== */
+.timeline-section { background: var(--bg2); border: 1px solid var(--border); border-radius: 16px; padding: 24px; margin-bottom: 28px; }
+.timeline-section h3 { font-size: 1.1em; font-weight: 600; margin-bottom: 16px; color: var(--text); }
+.timeline { position: relative; padding-left: 30px; }
+.timeline::before { content: ''; position: absolute; left: 10px; top: 0; bottom: 0; width: 2px; background: var(--border); }
+.timeline-item { position: relative; padding: 12px 0 12px 20px; animation: slideIn 0.3s ease forwards; }
+.timeline-item::before { content: ''; position: absolute; left: -24px; top: 18px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); border: 2px solid var(--bg2); }
+.timeline-item.critical::before { background: var(--danger); }
+.timeline-item.high::before { background: var(--warning); }
+.timeline-item.medium::before { background: #eab308; }
+.timeline-item .tl-step { font-size: 0.72em; color: var(--text3); text-transform: uppercase; letter-spacing: .05em; }
+.timeline-item .tl-title { font-size: 0.9em; font-weight: 600; color: var(--text); }
+.timeline-item .tl-desc { font-size: 0.82em; color: var(--text2); margin-top: 2px; }
+
+/* ===== AI BOX ===== */
 .ai-box { background: var(--bg2); border: 1px solid var(--accent); border-radius: 16px; padding: 24px; margin-bottom: 28px; }
 .ai-box h3 { color: var(--accent); margin-bottom: 12px; }
 .ai-box p, .ai-box li { color: var(--text2); font-size: 0.9em; }
 
-/* Compliance */
+/* ===== COMPLIANCE ===== */
 .compliance { background: var(--bg2); border: 1px solid var(--border); border-radius: 16px; padding: 24px; margin-bottom: 28px; }
 .compliance h3 { font-size: 1.1em; margin-bottom: 16px; }
 .c-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(200px,1fr)); gap: 12px; }
 .c-card { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
 .c-card h4 { font-size: 0.9em; margin-bottom: 6px; }
 .c-stat { display: inline-block; padding: 2px 10px; border-radius: 4px; font-size: 0.8em; font-weight: 600; }
+.comp-table { width: 100%; border-collapse: collapse; font-size: 0.88em; margin-top: 10px; }
+.comp-table th { text-align: left; padding: 8px 12px; background: var(--bg3); color: var(--text2); font-weight: 600; font-size: 0.78em; text-transform: uppercase; letter-spacing: .04em; border-bottom: 2px solid var(--border); }
+.comp-table td { padding: 10px 12px; border-bottom: 1px solid var(--border); color: var(--text); }
 
-/* Footer */
+/* ===== METHODOLOGY BADGES ===== */
+.methodology-section { background: var(--bg2); border: 1px solid var(--border); border-radius: 16px; padding: 24px; margin-bottom: 28px; }
+.methodology-section h3 { font-size: 1.1em; font-weight: 600; margin-bottom: 14px; color: var(--text); }
+.meth-grid { display: flex; flex-wrap: wrap; gap: 10px; }
+.meth-badge { display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border-radius: 20px; font-size: 0.78em; font-weight: 600; border: 1px solid var(--border); background: var(--bg3); color: var(--text2); transition: all 0.2s; }
+.meth-badge:hover { border-color: var(--accent); color: var(--text); transform: translateY(-1px); }
+.meth-badge .meth-icon { font-size: 1em; }
+
+/* ===== FOOTER ===== */
 .footer { text-align: center; padding: 30px 0; border-top: 1px solid var(--border); margin-top: 20px; color: var(--text3); font-size: 0.82em; }
 
-/* Responsive */
+/* ===== RESPONSIVE ===== */
 @media (max-width: 768px) {
   .hero h1 { font-size: 1.6em; }
   .dashboard { grid-template-columns: repeat(3,1fr); }
   .controls { flex-direction: column; }
   .controls input { width: 100%; }
+  .summary-grid { grid-template-columns: repeat(2,1fr); }
+  .findings-table td, .findings-table th { padding: 8px 6px; font-size: 0.78em; }
+  .findings-table .desc-cell { max-width: 120px; }
+  .findings-table .url-cell { max-width: 120px; }
 }
+
 @media print {
-  .theme-btn, .controls { display: none; }
+  .theme-btn, .controls { display: none !important; }
   .finding-body { display: block !important; }
+  .hero { padding: 20px 0; }
+  .exec-summary, .score-section, .chart-section, .findings-table-wrap,
+  .timeline-section, .methodology-section, .compliance { break-inside: avoid; }
+  .kpi { border: 1px solid #ccc !important; }
+  body { background: #fff; color: #000; }
+  :root { --bg: #fff; --bg2: #fff; --bg3: #f5f5f5; --border: #ddd; --text: #000; --text2: #333; --text3: #666; }
+  .finding { border: 1px solid #ddd !important; }
+  .findings-table th { background: #f5f5f5 !important; }
 }
 """
 
 
+# ============================================================
+# MINIMAL CHART.JS FALLBACK (inline canvas drawing)
+# ============================================================
+MINIMAL_CHART_JS = """
+(function(){
+  if (typeof Chart !== 'undefined') { window.__CHARTJS_LOADED = true; return; }
+  window.__CHARTJS_LOADED = false;
+  window.__CHARTJS_FALLBACK = true;
+
+  function drawBarChart(canvas, labels, data, colors) {
+    if (!canvas || !canvas.getContext) return;
+    var ctx = canvas.getContext('2d');
+    var w = canvas.width, h = canvas.height;
+    var pad = { top: 20, bottom: 30, left: 40, right: 20 };
+    var chartW = w - pad.left - pad.right;
+    var chartH = h - pad.top - pad.bottom;
+    var maxVal = Math.max.apply(null, data) || 1;
+    var barW = Math.min(40, chartW / data.length * 0.6);
+    var gap = chartW / data.length;
+
+    ctx.clearRect(0, 0, w, h);
+
+    // grid lines
+    ctx.strokeStyle = 'rgba(148,163,184,0.15)';
+    ctx.lineWidth = 1;
+    for (var i = 0; i <= 4; i++) {
+      var y = pad.top + chartH - (chartH * i / 4);
+      ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(w - pad.right, y); ctx.stroke();
+      ctx.fillStyle = '#94a3b8'; ctx.font = '10px sans-serif'; ctx.textAlign = 'right';
+      ctx.fillText(Math.round(maxVal * i / 4), pad.left - 5, y + 3);
+    }
+
+    // bars
+    for (var j = 0; j < data.length; j++) {
+      var x = pad.left + gap * j + (gap - barW) / 2;
+      var barH = chartH * (data[j] / maxVal);
+      var yBar = pad.top + chartH - barH;
+      ctx.fillStyle = colors[j] || '#3b82f6';
+      ctx.beginPath();
+      var r = Math.min(4, barW / 4);
+      ctx.moveTo(x + r, yBar);
+      ctx.lineTo(x + barW - r, yBar);
+      ctx.quadraticCurveTo(x + barW, yBar, x + barW, yBar + r);
+      ctx.lineTo(x + barW, pad.top + chartH);
+      ctx.lineTo(x, pad.top + chartH);
+      ctx.lineTo(x, yBar + r);
+      ctx.quadraticCurveTo(x, yBar, x + r, yBar);
+      ctx.fill();
+
+      ctx.fillStyle = '#94a3b8'; ctx.font = '10px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText(labels[j], x + barW / 2, pad.top + chartH + 16);
+    }
+  }
+
+  function drawRadarChart(canvas, labels, data) {
+    if (!canvas || !canvas.getContext) return;
+    var ctx = canvas.getContext('2d');
+    var w = canvas.width, h = canvas.height;
+    var cx = w / 2, cy = h / 2;
+    var radius = Math.min(cx, cy) - 30;
+    var maxVal = Math.max.apply(null, data) || 100;
+    var n = labels.length;
+    var angleStep = 2 * Math.PI / n;
+
+    ctx.clearRect(0, 0, w, h);
+
+    // grid circles
+    for (var ring = 1; ring <= 4; ring++) {
+      var r = radius * ring / 4;
+      ctx.beginPath(); ctx.arc(cx, cy, r, 0, 2 * Math.PI); ctx.strokeStyle = 'rgba(148,163,184,0.15)'; ctx.stroke();
+    }
+
+    // axes
+    for (var i = 0; i < n; i++) {
+      var angle = -Math.PI / 2 + i * angleStep;
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + radius * Math.cos(angle), cy + radius * Math.sin(angle));
+      ctx.strokeStyle = 'rgba(148,163,184,0.15)'; ctx.stroke();
+      ctx.fillStyle = '#94a3b8'; ctx.font = '11px sans-serif'; ctx.textAlign = 'center';
+      var lx = cx + (radius + 18) * Math.cos(angle);
+      var ly = cy + (radius + 18) * Math.sin(angle);
+      ctx.fillText(labels[i], lx, ly + 4);
+    }
+
+    // data polygon
+    ctx.beginPath();
+    for (var j = 0; j < n; j++) {
+      var a = -Math.PI / 2 + j * angleStep;
+      var val = (data[j] / maxVal) * radius;
+      var px = cx + val * Math.cos(a);
+      var py = cy + val * Math.sin(a);
+      if (j === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(59,130,246,0.2)'; ctx.fill();
+    ctx.strokeStyle = '#3b82f6'; ctx.lineWidth = 2; ctx.stroke();
+
+    // points
+    for (var k = 0; k < n; k++) {
+      var aa = -Math.PI / 2 + k * angleStep;
+      var vv = (data[k] / maxVal) * radius;
+      var ppx = cx + vv * Math.cos(aa);
+      var ppy = cy + vv * Math.sin(aa);
+      ctx.beginPath(); ctx.arc(ppx, ppy, 4, 0, 2 * Math.PI); ctx.fillStyle = '#3b82f6'; ctx.fill();
+    }
+  }
+
+  window.__minimalCharts = { bar: drawBarChart, radar: drawRadarChart };
+})();
+"""
+
+
+# ============================================================
+# HTML TEMPLATE
+# ============================================================
 HTML_TEMPLATE = """<!DOCTYPE html>
 <html lang="en" data-theme="dark">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
 <title>{TITLE}</title>
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+{CHARTJS_SCRIPT}
 <style>{CSS}</style>
 </head>
 <body>
@@ -146,12 +356,16 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 <span>Target: {TARGET}</span>
 <span>Date: {DATE}</span>
 <span>Findings: {COUNT}</span>
+<span>Duration: {DURATION}</span>
 <span class="risk-{RISK}">Risk: {RISK}</span>
 </div>
 </div>
 </div>
 
 <div class="container">
+
+<!-- EXECUTIVE SUMMARY -->
+{EXEC_SUMMARY}
 
 <div class="controls">
 <input type="text" id="search" placeholder="Search findings..." oninput="filterFindings()">
@@ -188,27 +402,51 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 </div>
 </div>
 
+<!-- CHARTS -->
 <div class="chart-section" style="display:flex;flex-wrap:wrap;gap:20px;">
 <div style="flex:1;min-width:280px;background:var(--bg2);border:1px solid var(--border);border-radius:16px;padding:20px;">
 <h3 style="margin-bottom:12px;font-size:1em;">Severity Distribution</h3>
+<div class="chart-canvas-wrap" id="severityChartWrap">
 <canvas id="severityChart" height="200"></canvas>
+</div>
+<div class="chart-fallback" id="severityFallback">
+<div class="chart-bars">{SEV_BARS}</div>
+</div>
 </div>
 <div style="flex:1;min-width:280px;background:var(--bg2);border:1px solid var(--border);border-radius:16px;padding:20px;">
 <h3 style="margin-bottom:12px;font-size:1em;">Compliance Coverage</h3>
+<div class="chart-canvas-wrap" id="complianceChartWrap">
 <canvas id="complianceChart" height="200"></canvas>
 </div>
+<div class="chart-fallback" id="complianceFallback">
+<div class="chart-bars">{COMP_BARS}</div>
+</div>
+</div>
 </div>
 
+<!-- INTERACTIVE FINDINGS TABLE -->
+{FINDINGS_TABLE}
+
+<!-- COMPLIANCE -->
 {COMPLIANCE}
 
+<!-- AI ANALYSIS -->
 {AI_ANALYSIS}
 
+<!-- TIMELINE / ATTACK CHAIN -->
+{TIMELINE}
+
+<!-- DETAILED FINDINGS -->
 <h2 style="margin-bottom:16px;font-size:1.3em;">Detailed Findings</h2>
 <div class="findings">
 {FINDINGS}
 </div>
 
+<!-- CRAWL RESULTS -->
 {CRAWL}
+
+<!-- METHODOLOGY -->
+{METHODOLOGY}
 
 <div class="footer">
 <p><strong>Cehpoint Enterprise Security Scanner</strong> v4.0 &bull; by Jit Banerjee</p>
@@ -239,55 +477,95 @@ function initCharts() {{
   const gridColor = isDark ? 'rgba(148,163,184,0.2)' : 'rgba(71,85,105,0.2)';
   const textColor = isDark ? '#94a3b8' : '#475569';
 
-  const sevCtx = document.getElementById('severityChart');
-  if (sevCtx) {{
-    new Chart(sevCtx, {{
-      type: 'bar',
-      data: {{
-        labels: ['Critical', 'High', 'Medium', 'Low', 'Info'],
-        datasets: [{{
-          label: 'Findings',
-          data: CHART_DATA.severity,
-          backgroundColor: ['#ef4444', '#f59e0b', '#eab308', '#06b6d4', '#64748b'],
-          borderRadius: 6,
-        }}]
-      }},
-      options: {{
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {{ legend: {{ display: false }} }},
-        scales: {{
-          y: {{ beginAtZero: true, ticks: {{ color: textColor, stepSize: 1 }}, grid: {{ color: gridColor }} }},
-          x: {{ ticks: {{ color: textColor }}, grid: {{ display: false }} }}
-        }}
-      }}
-    }});
+  function showFallback(chartId, fallbackId) {{
+    var wrap = document.getElementById(chartId);
+    var fb = document.getElementById(fallbackId);
+    if (wrap) wrap.classList.add('hidden');
+    if (fb) fb.classList.add('active');
   }}
 
-  const compCtx = document.getElementById('complianceChart');
-  if (compCtx) {{
-    new Chart(compCtx, {{
-      type: 'radar',
-      data: {{
-        labels: CHART_DATA.compliance_labels,
-        datasets: [{{
-          label: 'Compliance %',
-          data: CHART_DATA.compliance_pcts,
-          backgroundColor: 'rgba(59,130,246,0.2)',
-          borderColor: '#3b82f6',
-          pointBackgroundColor: '#3b82f6',
-          pointRadius: 4,
-        }}]
-      }},
-      options: {{
-        responsive: true,
-        maintainAspectRatio: false,
-        scales: {{
-          r: {{ min: 0, max: 100, ticks: {{ color: textColor, stepSize: 20 }}, grid: {{ color: gridColor }}, pointLabels: {{ color: textColor }} }}
+  if (window.__CHARTJS_FALLBACK) {{
+    // Use minimal canvas drawing
+    var sevCanvas = document.getElementById('severityChart');
+    if (sevCanvas && window.__minimalCharts) {{
+      sevCanvas.width = sevCanvas.parentElement.clientWidth || 400;
+      sevCanvas.height = 200;
+      window.__minimalCharts.bar(sevCanvas,
+        ['Critical','High','Medium','Low','Info'],
+        CHART_DATA.severity,
+        ['#ef4444','#f59e0b','#eab308','#06b6d4','#64748b']
+      );
+    }}
+    var compCanvas = document.getElementById('complianceChart');
+    if (compCanvas && window.__minimalCharts) {{
+      compCanvas.width = compCanvas.parentElement.clientWidth || 400;
+      compCanvas.height = 200;
+      window.__minimalCharts.radar(compCanvas,
+        CHART_DATA.compliance_labels,
+        CHART_DATA.compliance_pcts
+      );
+    }}
+    return;
+  }}
+
+  try {{
+    var sevCtx = document.getElementById('severityChart');
+    if (sevCtx && typeof Chart !== 'undefined') {{
+      new Chart(sevCtx, {{
+        type: 'bar',
+        data: {{
+          labels: ['Critical', 'High', 'Medium', 'Low', 'Info'],
+          datasets: [{{
+            label: 'Findings',
+            data: CHART_DATA.severity,
+            backgroundColor: ['#ef4444', '#f59e0b', '#eab308', '#06b6d4', '#64748b'],
+            borderRadius: 6,
+          }}]
         }},
-        plugins: {{ legend: {{ display: false }} }}
-      }}
-    }});
+        options: {{
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {{ legend: {{ display: false }} }},
+          scales: {{
+            y: {{ beginAtZero: true, ticks: {{ color: textColor, stepSize: 1 }}, grid: {{ color: gridColor }} }},
+            x: {{ ticks: {{ color: textColor }}, grid: {{ display: false }} }}
+          }}
+        }}
+      }});
+    }} else {{
+      showFallback('severityChartWrap', 'severityFallback');
+    }}
+
+    var compCtx = document.getElementById('complianceChart');
+    if (compCtx && typeof Chart !== 'undefined') {{
+      new Chart(compCtx, {{
+        type: 'radar',
+        data: {{
+          labels: CHART_DATA.compliance_labels,
+          datasets: [{{
+            label: 'Compliance %',
+            data: CHART_DATA.compliance_pcts,
+            backgroundColor: 'rgba(59,130,246,0.2)',
+            borderColor: '#3b82f6',
+            pointBackgroundColor: '#3b82f6',
+            pointRadius: 4,
+          }}]
+        }},
+        options: {{
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {{
+            r: {{ min: 0, max: 100, ticks: {{ color: textColor, stepSize: 20 }}, grid: {{ color: gridColor }}, pointLabels: {{ color: textColor }} }}
+          }},
+          plugins: {{ legend: {{ display: false }} }}
+        }}
+      }});
+    }} else {{
+      showFallback('complianceChartWrap', 'complianceFallback');
+    }}
+  }} catch(e) {{
+    showFallback('severityChartWrap', 'severityFallback');
+    showFallback('complianceChartWrap', 'complianceFallback');
   }}
 }}
 
@@ -309,15 +587,6 @@ function filterFindings() {{
     if (show) count++;
   }});
   document.getElementById('countBadge').textContent = 'Showing ' + count + ' findings';
-  const bars = document.querySelectorAll('.chart-row');
-  bars.forEach(bar => {{
-    const sevType = bar.dataset.severity;
-    if (sev !== 'all' && sevType !== sev) {{
-      bar.style.display = 'none';
-    }} else {{
-      bar.style.display = 'flex';
-    }}
-  }});
 }}
 
 document.querySelectorAll('.finding-header').forEach(h => {{
@@ -329,6 +598,66 @@ document.querySelectorAll('.finding-header').forEach(h => {{
   }});
 }});
 
+// ===== TABLE SORT =====
+function sortTable(col) {{
+  const table = document.getElementById('findingsTable');
+  const tbody = table.querySelector('tbody');
+  const rows = Array.from(tbody.querySelectorAll('tr'));
+  const headers = table.querySelectorAll('th');
+  let dir = 'asc';
+
+  headers.forEach((h, i) => {{
+    h.classList.remove('sorted');
+    if (i === col) {{
+      h.classList.add('sorted');
+      const arrow = h.querySelector('.sort-arrow');
+      if (arrow) {{
+        dir = h.dataset.dir === 'asc' ? 'desc' : 'asc';
+        h.dataset.dir = dir;
+        arrow.textContent = dir === 'asc' ? '\\25B2' : '\\25BC';
+      }}
+    }}
+  }});
+
+  rows.sort((a, b) => {{
+    let va = a.cells[col]?.textContent.trim() || '';
+    let vb = b.cells[col]?.textContent.trim() || '';
+
+    // Severity sort
+    if (col === 2) {{
+      const order = {{'Critical':0,'High':1,'Medium':2,'Low':3,'Info':4}};
+      va = order[va] ?? 99;
+      vb = order[vb] ?? 99;
+    }} else if (col === 4) {{
+      va = parseFloat(va) || 0;
+      vb = parseFloat(vb) || 0;
+    }} else {{
+      va = va.toLowerCase();
+      vb = vb.toLowerCase();
+    }}
+
+    if (va < vb) return dir === 'asc' ? -1 : 1;
+    if (va > vb) return dir === 'asc' ? 1 : -1;
+    return 0;
+  }});
+
+  rows.forEach(r => tbody.appendChild(r));
+}}
+
+// ===== TABLE FILTER =====
+function filterTable() {{
+  const sev = document.getElementById('tableSevFilter').value;
+  const rows = document.querySelectorAll('#findingsTable tbody tr');
+  let count = 0;
+  rows.forEach(r => {{
+    const sevCell = r.cells[2]?.textContent.trim();
+    const match = sev === 'all' || sevCell === sev;
+    r.style.display = match ? '' : 'none';
+    if (match) count++;
+  }});
+  document.getElementById('tableCount').textContent = 'Showing ' + count + ' findings';
+}}
+
 initCharts();
 filterFindings();
 </script>
@@ -336,6 +665,9 @@ filterFindings();
 </html>"""
 
 
+# ============================================================
+# REPORT GENERATOR (legacy - backward compatible)
+# ============================================================
 class ReportGenerator:
     COLORS = {'Critical': '#ef4444', 'High': '#f59e0b', 'Medium': '#eab308', 'Low': '#06b6d4', 'Info': '#64748b'}
 
@@ -361,26 +693,42 @@ class ReportGenerator:
                 u.append(f)
         return u
 
+    def _get_chartjs(self):
+        return _embed_chartjs()
+
     def generate_html(self):
         summary = self._gen_summary()
         score = self._calc_score(summary)
         risk = 'CRITICAL' if score < 30 else 'HIGH' if score < 50 else 'MEDIUM' if score < 80 else 'LOW'
 
+        sev_bars = _render_fallback_bars(summary, self.COLORS)
+        comp_bars = _render_fallback_compliance(summary, self.COLORS)
+
+        all_findings_with_idx = list(enumerate(self.all_findings, 1))
+
         return HTML_TEMPLATE.format(
             CSS=CSS,
+            CHARTJS_SCRIPT=self._get_chartjs(),
             TITLE=f'Security Audit Report — {html_escape(self.target_url)}',
             TARGET=html_escape(self.target_url),
             DATE=self.timestamp,
             COUNT=len(self.all_findings),
+            DURATION='N/A',
             RISK=risk,
+            EXEC_SUMMARY=self._render_exec_summary(summary, score, risk, all_findings_with_idx),
             DASHBOARD=self._render_kpis(summary, score, risk),
             RING=self._render_ring(score, risk),
             SCORE_DETAILS=self._render_score_details(summary, score),
             CHART_DATA=self._render_chart_data(summary),
+            SEV_BARS=sev_bars,
+            COMP_BARS=comp_bars,
+            FINDINGS_TABLE=self._render_findings_table(all_findings_with_idx),
             COMPLIANCE=self._render_compliance(summary),
             AI_ANALYSIS=self._render_ai(),
+            TIMELINE=self._render_timeline(),
             FINDINGS=self._render_findings(),
             CRAWL=self._render_crawl(),
+            METHODOLOGY=self._render_methodology(),
         )
 
     def _gen_summary(self):
@@ -438,21 +786,183 @@ class ReportGenerator:
         for name, total_ctl in fws.items():
             failed = min(total_ctl, max(0, int(fail_score * 0.3)))
             pcts.append(round((total_ctl - failed) / total_ctl * 100))
-        return _json.dumps({'severity': sev_counts, 'compliance_labels': labels, 'compliance_pcts': pcts})
+        return json.dumps({'severity': sev_counts, 'compliance_labels': labels, 'compliance_pcts': pcts})
+
+    def _render_exec_summary(self, summary, score, risk, findings_with_idx=None):
+        if findings_with_idx is None:
+            findings_with_idx = list(enumerate(self.all_findings, 1))
+        total = sum(summary.values())
+        sev_order = ['Critical', 'High', 'Medium', 'Low', 'Info']
+        sev_colors = self.COLORS
+
+        breakdown = ''.join(
+            f'<span class="sev-dot"><span class="dot" style="background:{sev_colors[s]}"></span>{s}: {summary.get(s,0)}</span>'
+            for s in sev_order
+        )
+
+        top5 = ''
+        critical_high = [f for f in self.all_findings if f.get('severity') in ('Critical', 'High')]
+        for idx, f in enumerate(critical_high[:5], 1):
+            sev = f.get('severity', 'Info')
+            color = sev_colors.get(sev, '#64748b')
+            top5 += f'''<div class="top-finding-item">
+<span class="tf-idx">{idx}</span>
+<span class="tf-type">{html_escape(f.get("type","Unknown"))}</span>
+<span class="tf-sev" style="background:{color}20;color:{color}">{sev}</span>
+</div>'''
+        if not top5:
+            top5 = '<p style="color:var(--text3);font-size:0.85em;">No critical or high severity findings.</p>'
+
+        cvss_scores = [f.get('cvss', {}).get('score', 0) for f in self.all_findings if f.get('cvss')]
+        risk_score_val = round(sum(cvss_scores) / len(cvss_scores), 2) if cvss_scores else 0
+
+        return f'''<div class="exec-summary">
+<h2>Executive Summary</h2>
+<div class="summary-grid">
+<div class="summary-card">
+<div class="s-label">Total Findings</div>
+<div class="s-value" style="color:{sev_colors.get('Critical','#ef4444')}">{total}</div>
+<div class="s-sub">across all severity levels</div>
+</div>
+<div class="summary-card">
+<div class="s-label">Risk Score (CVSS Avg)</div>
+<div class="s-value" style="color:{sev_colors.get('High','#f59e0b')}">{risk_score_val}</div>
+<div class="s-sub">{'CRITICAL' if risk_score_val >= 9 else 'HIGH' if risk_score_val >= 7 else 'MEDIUM' if risk_score_val >= 4 else 'LOW'}</div>
+</div>
+<div class="summary-card">
+<div class="s-label">Security Score</div>
+<div class="s-value" style="color:{'#22c55e' if score >= 70 else '#eab308' if score >= 40 else '#ef4444'}">{score}/100</div>
+<div class="s-sub">{risk} risk level</div>
+</div>
+<div class="summary-card">
+<div class="s-label">Scan Duration</div>
+<div class="s-value" style="color:var(--accent)">{'{DURATION}'}</div>
+<div class="s-sub">{'{METHODOLOGY_COUNT}'} methodologies applied</div>
+</div>
+</div>
+<div class="summary-breakdown">{breakdown}</div>
+<div class="top-findings">
+<h4>Top Critical Findings</h4>
+{top5}
+</div>
+</div>'''.replace('{DURATION}', 'N/A').replace('{METHODOLOGY_COUNT}', '3')
+
+    def _render_findings_table(self, findings_with_idx=None):
+        if findings_with_idx is None:
+            findings_with_idx = list(enumerate(self.all_findings, 1))
+        if not self.all_findings:
+            return ''
+        rows = ''
+        for i, f in findings_with_idx:
+            sev = f.get('severity', 'Info')
+            color = self.COLORS.get(sev, '#64748b')
+            cvss = f.get('cvss', {})
+            cvss_score = cvss.get('score', 'N/A') if isinstance(cvss, dict) else 'N/A'
+            verified = f.get('verified', False)
+            vicon = '&#10003;' if verified else '&#10007;'
+            vcolor = '#22c55e' if verified else '#ef4444'
+            url = html_escape(f.get('url', 'N/A'))
+            desc = html_escape(f.get('description', ''))[:120]
+            ftype = html_escape(f.get('type', 'Unknown'))
+            rows += f'''<tr>
+<td>{i}</td>
+<td>{ftype}</td>
+<td><span class="sev-badge" style="background:{color}">{sev}</span></td>
+<td class="url-cell" title="{url}">{url}</td>
+<td>{cvss_score}</td>
+<td style="color:{vcolor};text-align:center;" class="v-icon">{vicon}</td>
+<td class="desc-cell" title="{desc}">{desc}</td>
+</tr>'''
+        sels = '<option value="all">All</option>'
+        for s in ['Critical', 'High', 'Medium', 'Low', 'Info']:
+            sels += f'<option value="{s}">{s}</option>'
+        return f'''<div class="findings-table-wrap">
+<h3>
+<span>All Findings Summary</span>
+<div class="table-controls">
+<select id="tableSevFilter" onchange="filterTable()">{sels}</select>
+<span class="findings-count" id="tableCount">Showing {len(self.all_findings)} findings</span>
+</div>
+</h3>
+<table class="findings-table" id="findingsTable">
+<thead>
+<tr>
+<th onclick="sortTable(0)"># <span class="sort-arrow">&#9650;</span></th>
+<th onclick="sortTable(1)">Type <span class="sort-arrow">&#9650;</span></th>
+<th onclick="sortTable(2)">Severity <span class="sort-arrow">&#9650;</span></th>
+<th onclick="sortTable(3)">URL <span class="sort-arrow">&#9650;</span></th>
+<th onclick="sortTable(4)">CVSS <span class="sort-arrow">&#9650;</span></th>
+<th>Verified</th>
+<th onclick="sortTable(6)">Description <span class="sort-arrow">&#9650;</span></th>
+</tr>
+</thead>
+<tbody>
+{rows}
+</tbody>
+</table>
+</div>'''
+
+    def _render_timeline(self):
+        if self.ai_analysis and isinstance(self.ai_analysis, dict) and self.ai_analysis.get('attack_chain'):
+            chain = self.ai_analysis['attack_chain']
+            items = ''
+            for step in chain:
+                cls = step.get('severity', '').lower() if step.get('severity') else ''
+                items += f'''<div class="timeline-item {cls}">
+<div class="tl-step">Step {step.get('step', '?')}</div>
+<div class="tl-title">{html_escape(step.get('title', ''))}</div>
+<div class="tl-desc">{html_escape(step.get('description', ''))}</div>
+</div>'''
+            return f'<div class="timeline-section"><h3>Attack Chain &bull; AI Analysis</h3><div class="timeline">{items}</div></div>'
+
+        # Generic mitigation priority
+        items = [
+            ('Critical', 'Immediate Remediation', 'Address all Critical severity vulnerabilities within 24 hours. Prioritize remote code execution, SQL injection, and authentication bypass issues.'),
+            ('High', 'Short-term Remediation', 'Resolve High severity findings within 72 hours. Focus on XSS, CSRF, and sensitive data exposure.'),
+            ('Medium', 'Medium-term Remediation', 'Plan remediation within 1 week. Address information disclosure, misconfigurations, and missing security headers.'),
+            ('Low', 'Long-term Remediation', 'Schedule fixes within 30 days. Address missing best practices, logging gaps, and non-critical issues.'),
+            ('Info', 'Continuous Improvement', 'Review informational findings for security hardening opportunities. Update security policies and developer training.'),
+        ]
+        items_html = ''
+        for sev, title, desc in items:
+            cls = sev.lower()
+            items_html += f'''<div class="timeline-item {cls}">
+<div class="tl-step">{sev} Priority</div>
+<div class="tl-title">{title}</div>
+<div class="tl-desc">{desc}</div>
+</div>'''
+        return f'<div class="timeline-section"><h3>Remediation Priority Timeline</h3><div class="timeline">{items_html}</div></div>'
+
+    def _render_methodology(self):
+        meths = [
+            ('Web App Security Testing', '&#127760;', 'OWASP WSTG'),
+            ('Source Code Analysis', '&#128187;', 'SAST'),
+            ('Vulnerability Scanning', '&#128269;', 'Automated'),
+            ('Compliance Auditing', '&#128203;', 'Multi-framework'),
+        ]
+        badges = ''.join(
+            f'<span class="meth-badge"><span class="meth-icon">{icon}</span>{name} <span style="color:var(--text3);font-weight:400;">&mdash; {std}</span></span>'
+            for name, icon, std in meths
+        )
+        return f'<div class="methodology-section"><h3>Assessment Methodology</h3><div class="meth-grid">{badges}</div></div>'
 
     def _render_compliance(self, s):
         fws = {'PCI DSS': 12, 'GDPR': 8, 'HIPAA': 10, 'ISO 27001': 14, 'SOC 2': 9}
         sw = {'Critical': 3, 'High': 2, 'Medium': 1, 'Low': 0.5, 'Info': 0}
         fail_score = sum(sw.get(sev, 0) * cnt for sev, cnt in s.items())
 
-        cards = ''
+        rows = ''
         for name, total_ctl in fws.items():
             failed = min(total_ctl, max(0, int(fail_score * 0.3)))
             pct = round((total_ctl - failed) / total_ctl * 100)
             color = '#22c55e' if pct >= 80 else '#eab308' if pct >= 50 else '#ef4444'
-            cards += f'''<div class="c-card"><h4>{name}</h4><span class="c-stat" style="background:{color}20;color:{color};border:1px solid {color}">{pct}% Compliant</span>
-<p style="color:var(--text3);font-size:0.8em;margin-top:6px;">{total_ctl - failed}/{total_ctl} controls</p></div>'''
-        return f'<div class="compliance"><h3>Compliance Impact Assessment</h3><div class="c-grid">{cards}</div></div>'
+            rows += f'<tr><td>{name}</td><td>{total_ctl}</td><td>{total_ctl - failed}/{total_ctl}</td><td style="color:{color};font-weight:600;">{pct}%</td></tr>'
+        return f'''<div class="compliance"><h3>Compliance Impact Assessment</h3>
+<table class="comp-table">
+<thead><tr><th>Framework</th><th>Controls</th><th>Compliant</th><th>Score</th></tr></thead>
+<tbody>{rows}</tbody>
+</table>
+</div>'''
 
     def _render_ai(self):
         if not self.ai_analysis: return ''
@@ -490,7 +1000,7 @@ class ReportGenerator:
 <span class="type">#{i} {html_escape(f.get("type","Unknown"))}</span>
 {ver_badge}
 <span class="badge" style="background:{color};color:#fff">{sev}</span>
-<span class="tag">CVSS {cvss.get("score","N/A")}</span>
+<span class="tag">CVSS {cvss.get("score","N/A") if isinstance(cvss, dict) else "N/A"}</span>
 <span class="tag">{cat.replace("_"," ").title()}</span>
 </div>
 <div class="finding-body">
@@ -498,7 +1008,7 @@ class ReportGenerator:
 <div class="g-item"><div class="l">URL / File</div><div class="v">{html_escape(f.get("url","N/A"))}</div></div>
 {f'<div class="g-item"><div class="l">Line</div><div class="v">{f.get("line","")}</div></div>' if f.get("line") else ''}
 <div class="g-item"><div class="l">Severity</div><div class="v" style="color:{color}">{sev}</div></div>
-<div class="g-item"><div class="l">CVSS Vector</div><div class="v" style="font-size:0.8em">{cvss.get("vector","")}</div></div>
+<div class="g-item"><div class="l">CVSS Vector</div><div class="v" style="font-size:0.8em">{cvss.get("vector","") if isinstance(cvss, dict) else ""}</div></div>
 </div></div>'''
 
             html += f'''<div class="section"><h4>Description</h4><p>{html_escape(f.get("description",""))}</p></div>'''
@@ -580,3 +1090,539 @@ class ReportGenerator:
             'findings': self.all_findings,
             'ai_analysis': self.ai_analysis
         }, indent=2)
+
+
+# ============================================================
+# HELPER FUNCTIONS (shared between ReportGenerator and SecurityReportGenerator)
+# ============================================================
+_SEVERITY_COLORS = {'Critical': '#ef4444', 'High': '#f59e0b', 'Medium': '#eab308', 'Low': '#06b6d4', 'Info': '#64748b'}
+
+
+def _embed_chartjs():
+    """Fetch Chart.js from CDN and base64-embed it. Falls back to minimal inline charting."""
+    if HAS_REQUESTS:
+        try:
+            resp = requests.get(
+                'https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js',
+                timeout=15
+            )
+            if resp.status_code == 200:
+                b64 = base64.b64encode(resp.content).decode()
+                return f'<script src="data:application/javascript;base64,{b64}" onerror="window.__CHARTJS_FALLBACK=true"></script>'
+        except Exception:
+            pass
+    # Fallback: use minimal inline charting
+    return f'<script>{MINIMAL_CHART_JS}</script>'
+
+
+def _render_fallback_bars(summary, colors):
+    sev_order = ['Critical', 'High', 'Medium', 'Low', 'Info']
+    total = sum(summary.values()) or 1
+    bars = ''
+    for sev in sev_order:
+        cnt = summary.get(sev, 0)
+        pct = round(cnt / total * 100) if total else 0
+        bars += f'''<div class="chart-row" data-severity="{sev}">
+<span class="lbl">{sev}</span>
+<div class="track"><div class="fill" style="width:{pct}%;background:{colors.get(sev,'#64748b')}">{cnt}</div></div>
+<span class="cnt">{cnt}</span>
+</div>'''
+    return bars
+
+
+def _render_fallback_compliance(summary, colors):
+    fws = {'PCI DSS': 12, 'GDPR': 8, 'HIPAA': 10, 'ISO 27001': 14, 'SOC 2': 9}
+    sw = {'Critical': 3, 'High': 2, 'Medium': 1, 'Low': 0.5, 'Info': 0}
+    fail_score = sum(sw.get(sev, 0) * cnt for sev, cnt in summary.items())
+    bars = ''
+    for name, total_ctl in fws.items():
+        failed = min(total_ctl, max(0, int(fail_score * 0.3)))
+        pct = round((total_ctl - failed) / total_ctl * 100) if total_ctl else 0
+        cnt = total_ctl - failed
+        color = '#22c55e' if pct >= 80 else '#eab308' if pct >= 50 else '#ef4444'
+        bars += f'''<div class="chart-row">
+<span class="lbl" style="width:auto;min-width:70px;">{name}</span>
+<div class="track"><div class="fill" style="width:{pct}%;background:{color}">{cnt}/{total_ctl}</div></div>
+<span class="cnt">{pct}%</span>
+</div>'''
+    return bars
+
+
+# ============================================================
+# SECURITY REPORT GENERATOR (new interface)
+# ============================================================
+class SecurityReportGenerator:
+    """Enhanced report generator with embedded Chart.js, executive summary, interactive table,
+    compliance mapping, attack chain visualization, and methodology badges."""
+
+    COLORS = _SEVERITY_COLORS
+
+    def generate_html_report(self, findings, scan_result):
+        """Generate a complete HTML security report.
+
+        Args:
+            findings: List of finding dicts with keys like type, severity, url, cvss, description, etc.
+            scan_result: Dict with keys:
+                - target_url (str)
+                - crawl_results (dict, optional)
+                - ai_analysis (dict, optional)
+                - source_findings (list, optional)
+                - duration (str, optional)
+                - methodologies (list, optional)
+
+        Returns:
+            str: Complete HTML report
+        """
+        target_url = scan_result.get('target_url', 'N/A')
+        crawl_results = scan_result.get('crawl_results', {})
+        ai_analysis = scan_result.get('ai_analysis')
+        source_findings = scan_result.get('source_findings', [])
+        duration = scan_result.get('duration', 'N/A')
+        methodologies = scan_result.get('methodologies', [])
+
+        timestamp = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+
+        all_findings = self._deduplicate(
+            sorted(findings + (source_findings or []),
+                   key=lambda x: ({'Critical': 0, 'High': 1, 'Medium': 2, 'Low': 3, 'Info': 4}.get(x.get('severity', 'Info'), 5),
+                                   x.get('type', '')))
+        )
+
+        summary = self._gen_summary(all_findings)
+        score = self._calc_score(summary)
+        risk = 'CRITICAL' if score < 30 else 'HIGH' if score < 50 else 'MEDIUM' if score < 80 else 'LOW'
+
+        chartjs_script = _embed_chartjs()
+        sev_bars = _render_fallback_bars(summary, self.COLORS)
+        comp_bars = _render_fallback_compliance(summary, self.COLORS)
+        findings_with_idx = list(enumerate(all_findings, 1))
+
+        exec_summary = self._render_exec_summary(
+            summary, score, risk, findings_with_idx, all_findings,
+            target_url, duration, methodologies, timestamp
+        )
+
+        return HTML_TEMPLATE.format(
+            CSS=CSS,
+            CHARTJS_SCRIPT=chartjs_script,
+            TITLE=f'Security Audit Report — {html_escape(target_url)}',
+            TARGET=html_escape(target_url),
+            DATE=timestamp,
+            COUNT=len(all_findings),
+            DURATION=duration,
+            RISK=risk,
+            EXEC_SUMMARY=exec_summary,
+            DASHBOARD=self._render_kpis(summary, score, risk, all_findings),
+            RING=self._render_ring(score, risk),
+            SCORE_DETAILS=self._render_score_details(summary, score, all_findings, crawl_results),
+            CHART_DATA=self._render_chart_data(summary),
+            SEV_BARS=sev_bars,
+            COMP_BARS=comp_bars,
+            FINDINGS_TABLE=self._render_findings_table(all_findings, findings_with_idx),
+            COMPLIANCE=self._render_compliance(summary, all_findings),
+            AI_ANALYSIS=self._render_ai(ai_analysis),
+            TIMELINE=self._render_timeline(ai_analysis),
+            FINDINGS=self._render_findings(all_findings),
+            CRAWL=self._render_crawl(crawl_results),
+            METHODOLOGY=self._render_methodology(methodologies),
+        )
+
+    def _deduplicate(self, f_list):
+        seen = set()
+        u = []
+        for f in f_list:
+            k = (f.get('type', ''), f.get('url', ''), str(f.get('description', ''))[:80])
+            if k not in seen:
+                seen.add(k)
+                u.append(f)
+        return u
+
+    def _gen_summary(self, all_findings):
+        s = {k: 0 for k in self.COLORS}
+        for f in all_findings:
+            sev = f.get('severity', 'Info')
+            if sev in s: s[sev] += 1
+        return s
+
+    def _calc_score(self, s):
+        w = {'Critical': 25, 'High': 15, 'Medium': 10, 'Low': 5, 'Info': 1}
+        total = sum(count * w.get(sev, 1) for sev, count in s.items())
+        return max(0, min(100, 100 - total))
+
+    def _render_kpis(self, s, score, risk, all_findings):
+        cards = ''
+        for sev in ['Critical', 'High', 'Medium', 'Low', 'Info']:
+            cards += f'<div class="kpi"><div class="num" style="color:{self.COLORS[sev]}">{s.get(sev,0)}</div><div class="label">{sev}</div></div>'
+        cards += f'<div class="kpi"><div class="num" style="color:{self.COLORS.get(risk,"#3b82f6")}">{score}</div><div class="label">Score</div></div>'
+        verified = sum(1 for f in all_findings if f.get('verified'))
+        total = len(all_findings) or 1
+        pct = round(verified / total * 100)
+        cards += f'<div class="kpi"><div class="num" style="color:#22c55e">{pct}%</div><div class="label">Verified</div></div>'
+        return cards
+
+    def _render_ring(self, score, risk):
+        color = {'CRITICAL': '#ef4444', 'HIGH': '#f59e0b', 'MEDIUM': '#eab308', 'LOW': '#22c55e'}.get(risk, '#3b82f6')
+        return f'''<div class="ring" style="--pct:{score}"><svg viewBox="0 0 130 130"><circle class="bg" cx="65" cy="65" r="58"/><circle class="val" cx="65" cy="65" r="58" style="stroke:{color}"/></svg><span style="color:{color}">{score}</span></div>'''
+
+    def _render_score_details(self, s, score, all_findings, crawl_results):
+        total = sum(s.values())
+        cvss_scores = [f.get('cvss', {}).get('score', 0) for f in all_findings if f.get('cvss')]
+        avg = round(sum(cvss_scores) / len(cvss_scores), 1) if cvss_scores else 0
+        mx = max(cvss_scores) if cvss_scores else 0
+        pages = len(crawl_results.get('pages', [])) if crawl_results else 0
+        forms = len(crawl_results.get('forms', [])) if crawl_results else 0
+        verified = sum(1 for f in all_findings if f.get('verified'))
+        unverified = total - verified
+        web = sum(1 for f in all_findings if f.get('category') == 'web')
+        src = sum(1 for f in all_findings if f.get('category') == 'source_code')
+        return f'''<p><strong>Overall Security Score:</strong> {score}/100</p>
+<p><strong>{total}</strong> total findings - Critical: {s.get("Critical",0)} High: {s.get("High",0)} Medium: {s.get("Medium",0)}</p>
+<p><strong>{web}</strong> web findings &bull; <strong>{src}</strong> source code findings</p>
+<p>Avg CVSS: {avg} &bull; Max CVSS: {mx}</p>
+<p>Cross-Verification: <strong style="color:#22c55e">{verified} verified</strong> &bull; <strong style="color:#ef4444">{unverified} unverified</strong></p>
+<p><strong>{pages}</strong> pages crawled &bull; <strong>{forms}</strong> forms discovered</p>'''
+
+    def _render_chart_data(self, s):
+        sev_counts = [s.get(k, 0) for k in ['Critical', 'High', 'Medium', 'Low', 'Info']]
+        fws = ['PCI DSS', 'GDPR', 'HIPAA', 'ISO 27001', 'SOC 2']
+        sw = {'Critical': 3, 'High': 2, 'Medium': 1, 'Low': 0.5, 'Info': 0}
+        fail_score = sum(sw.get(sev, 0) * cnt for sev, cnt in s.items())
+        pcts = []
+        for _ in fws:
+            failed = min(12, max(0, int(fail_score * 0.3)))
+            pcts.append(round((12 - failed) / 12 * 100))
+        return json.dumps({'severity': sev_counts, 'compliance_labels': fws, 'compliance_pcts': pcts})
+
+    def _render_exec_summary(self, summary, score, risk, findings_with_idx, all_findings,
+                             target_url, duration, methodologies, timestamp):
+        total = sum(summary.values())
+        sev_order = ['Critical', 'High', 'Medium', 'Low', 'Info']
+
+        breakdown = ''.join(
+            f'<span class="sev-dot"><span class="dot" style="background:{self.COLORS[s]}"></span>{s}: {summary.get(s,0)}</span>'
+            for s in sev_order
+        )
+
+        critical_high = [f for f in all_findings if f.get('severity') in ('Critical', 'High')]
+        top5 = ''
+        for idx, f in enumerate(critical_high[:5], 1):
+            sev = f.get('severity', 'Info')
+            color = self.COLORS.get(sev, '#64748b')
+            top5 += f'''<div class="top-finding-item">
+<span class="tf-idx">{idx}</span>
+<span class="tf-type">{html_escape(f.get("type","Unknown"))}</span>
+<span class="tf-sev" style="background:{color}20;color:{color}">{sev}</span>
+</div>'''
+        if not top5:
+            top5 = '<p style="color:var(--text3);font-size:0.85em;">No critical or high severity findings.</p>'
+
+        cvss_scores = [f.get('cvss', {}).get('score', 0) for f in all_findings if f.get('cvss')]
+        risk_score_val = round(sum(cvss_scores) / len(cvss_scores), 2) if cvss_scores else 0
+        risk_label = 'CRITICAL' if risk_score_val >= 9 else 'HIGH' if risk_score_val >= 7 else 'MEDIUM' if risk_score_val >= 4 else 'LOW'
+
+        return f'''<div class="exec-summary">
+<h2>Executive Summary</h2>
+<div class="summary-grid">
+<div class="summary-card">
+<div class="s-label">Total Findings</div>
+<div class="s-value" style="color:{self.COLORS.get('Critical','#ef4444')}">{total}</div>
+<div class="s-sub">across all severity levels</div>
+</div>
+<div class="summary-card">
+<div class="s-label">Risk Score (Avg CVSS)</div>
+<div class="s-value" style="color:{self.COLORS.get('High','#f59e0b')}">{risk_score_val}</div>
+<div class="s-sub">{risk_label}</div>
+</div>
+<div class="summary-card">
+<div class="s-label">Security Score</div>
+<div class="s-value" style="color:{'#22c55e' if score >= 70 else '#eab308' if score >= 40 else '#ef4444'}">{score}/100</div>
+<div class="s-sub">{risk} risk level</div>
+</div>
+<div class="summary-card">
+<div class="s-label">Scan Duration</div>
+<div class="s-value" style="color:var(--accent)">{duration}</div>
+<div class="s-sub">{len(methodologies) or 3} methodologies applied</div>
+</div>
+</div>
+<div class="summary-breakdown">{breakdown}</div>
+<div class="top-findings">
+<h4>Top Critical / High Severity Findings</h4>
+{top5}
+</div>
+</div>'''
+
+    def _render_findings_table(self, all_findings, findings_with_idx):
+        if not all_findings:
+            return ''
+        rows = ''
+        for i, f in findings_with_idx:
+            sev = f.get('severity', 'Info')
+            color = self.COLORS.get(sev, '#64748b')
+            cvss = f.get('cvss', {})
+            cvss_score = cvss.get('score', 'N/A') if isinstance(cvss, dict) else 'N/A'
+            verified = f.get('verified', False)
+            vicon = '&#10003;' if verified else '&#10007;'
+            vcolor = '#22c55e' if verified else '#ef4444'
+            url = html_escape(f.get('url', 'N/A'))
+            desc = html_escape(f.get('description', ''))[:120]
+            ftype = html_escape(f.get('type', 'Unknown'))
+            rows += f'''<tr>
+<td>{i}</td>
+<td>{ftype}</td>
+<td><span class="sev-badge" style="background:{color}">{sev}</span></td>
+<td class="url-cell" title="{url}">{url}</td>
+<td>{cvss_score}</td>
+<td style="color:{vcolor};text-align:center;" class="v-icon">{vicon}</td>
+<td class="desc-cell" title="{desc}">{desc}</td>
+</tr>'''
+        sels = '<option value="all">All</option>'
+        for s in ['Critical', 'High', 'Medium', 'Low', 'Info']:
+            sels += f'<option value="{s}">{s}</option>'
+        return f'''<div class="findings-table-wrap">
+<h3>
+<span>All Findings Summary</span>
+<div class="table-controls">
+<select id="tableSevFilter" onchange="filterTable()">{sels}</select>
+<span class="findings-count" id="tableCount">Showing {len(all_findings)} findings</span>
+</div>
+</h3>
+<table class="findings-table" id="findingsTable">
+<thead>
+<tr>
+<th onclick="sortTable(0)"># <span class="sort-arrow">&#9650;</span></th>
+<th onclick="sortTable(1)">Type <span class="sort-arrow">&#9650;</span></th>
+<th onclick="sortTable(2)">Severity <span class="sort-arrow">&#9650;</span></th>
+<th onclick="sortTable(3)">URL <span class="sort-arrow">&#9650;</span></th>
+<th onclick="sortTable(4)">CVSS <span class="sort-arrow">&#9650;</span></th>
+<th>Verified</th>
+<th onclick="sortTable(6)">Description <span class="sort-arrow">&#9650;</span></th>
+</tr>
+</thead>
+<tbody>
+{rows}
+</tbody>
+</table>
+</div>'''
+
+    def _render_timeline(self, ai_analysis):
+        if ai_analysis and isinstance(ai_analysis, dict) and ai_analysis.get('attack_chain'):
+            chain = ai_analysis['attack_chain']
+            items = ''
+            for step in chain:
+                cls = step.get('severity', '').lower() if step.get('severity') else ''
+                items += f'''<div class="timeline-item {cls}">
+<div class="tl-step">Step {step.get('step', '?')}</div>
+<div class="tl-title">{html_escape(step.get('title', ''))}</div>
+<div class="tl-desc">{html_escape(step.get('description', ''))}</div>
+</div>'''
+            return f'<div class="timeline-section"><h3>Attack Chain &bull; AI Analysis</h3><div class="timeline">{items}</div></div>'
+
+        items = [
+            ('Critical', 'Immediate Remediation', 'Address all Critical severity vulnerabilities within 24 hours. Prioritize remote code execution, SQL injection, and authentication bypass issues.'),
+            ('High', 'Short-term Remediation', 'Resolve High severity findings within 72 hours. Focus on XSS, CSRF, and sensitive data exposure.'),
+            ('Medium', 'Medium-term Remediation', 'Plan remediation within 1 week. Address information disclosure, misconfigurations, and missing security headers.'),
+            ('Low', 'Long-term Remediation', 'Schedule fixes within 30 days. Address missing best practices, logging gaps, and non-critical issues.'),
+            ('Info', 'Continuous Improvement', 'Review informational findings for security hardening opportunities. Update security policies and developer training.'),
+        ]
+        items_html = ''
+        for sev, title, desc in items:
+            cls = sev.lower()
+            items_html += f'''<div class="timeline-item {cls}">
+<div class="tl-step">{sev} Priority</div>
+<div class="tl-title">{title}</div>
+<div class="tl-desc">{desc}</div>
+</div>'''
+        return f'<div class="timeline-section"><h3>Remediation Priority Timeline</h3><div class="timeline">{items_html}</div></div>'
+
+    def _render_methodology(self, methodologies):
+        default_meths = [
+            ('Web Application Security Testing', '&#127760;', 'OWASP WSTG'),
+            ('Source Code Analysis', '&#128187;', 'SAST'),
+            ('Vulnerability Scanning', '&#128269;', 'Automated'),
+        ]
+
+        if methodologies:
+            badges = ''.join(
+                f'<span class="meth-badge"><span class="meth-icon">&#9881;</span>{html_escape(m)} <span style="color:var(--text3);font-weight:400;">&mdash; Applied</span></span>'
+                for m in methodologies
+            )
+        else:
+            badges = ''.join(
+                f'<span class="meth-badge"><span class="meth-icon">{icon}</span>{name} <span style="color:var(--text3);font-weight:400;">&mdash; {std}</span></span>'
+                for name, icon, std in default_meths
+            )
+
+        # Add NIST and OWASP if not already present
+        extra = ''
+        for mname in ['NIST SP 800-115', 'OWASP Top 10']:
+            if not methodologies or mname not in methodologies:
+                extra += f'<span class="meth-badge"><span class="meth-icon">&#128220;</span>{mname} <span style="color:var(--text3);font-weight:400;">&mdash; Referenced</span></span>'
+        badges += extra
+
+        return f'<div class="methodology-section"><h3>Assessment Methodology &amp; Standards</h3><div class="meth-grid">{badges}</div></div>'
+
+    def _render_compliance(self, summary, all_findings):
+        """Build compliance table from actual finding compliance tags + framework estimation."""
+        frameworks = {
+            'PCI DSS': {'color': '#ef4444', 'findings': 0, 'controls': 12},
+            'GDPR': {'color': '#3b82f6', 'findings': 0, 'controls': 8},
+            'HIPAA': {'color': '#06b6d4', 'findings': 0, 'controls': 10},
+            'ISO 27001': {'color': '#a78bfa', 'findings': 0, 'controls': 14},
+            'SOC 2': {'color': '#f59e0b', 'findings': 0, 'controls': 9},
+            'NIST': {'color': '#22c55e', 'findings': 0, 'controls': 16},
+            'OWASP': {'color': '#eab308', 'findings': 0, 'controls': 10},
+        }
+
+        # Extract compliance tags from findings
+        for f in all_findings:
+            comps = f.get('compliance', [])
+            if isinstance(comps, list):
+                for c in comps:
+                    for fw in frameworks:
+                        if fw.lower() in c.lower():
+                            frameworks[fw]['findings'] += 1
+
+        # For frameworks with no direct matches, estimate based on severity
+        sw = {'Critical': 3, 'High': 2, 'Medium': 1, 'Low': 0.5, 'Info': 0}
+        fail_score = sum(sw.get(sev, 0) * cnt for sev, cnt in summary.items())
+
+        rows = ''
+        cards = ''
+        for fw_name, fw_data in frameworks.items():
+            total_ctl = fw_data['controls']
+            if fw_data['findings'] == 0:
+                failed = min(total_ctl, max(0, int(fail_score * 0.25)))
+                compliant = total_ctl - failed
+            else:
+                compliant = max(0, total_ctl - min(total_ctl, fw_data['findings']))
+            pct = round(compliant / total_ctl * 100) if total_ctl else 0
+            color = '#22c55e' if pct >= 80 else '#eab308' if pct >= 50 else '#ef4444'
+            finding_count = fw_data['findings'] if fw_data['findings'] > 0 else '~' + str(total_ctl - compliant)
+            rows += f'<tr><td>{fw_name}</td><td>{total_ctl}</td><td>{compliant}/{total_ctl}</td><td style="color:{color};font-weight:600;">{pct}%</td><td>{finding_count}</td></tr>'
+            cards += f'''<div class="c-card"><h4>{fw_name}</h4>
+<span class="c-stat" style="background:{color}20;color:{color};border:1px solid {color}">{pct}% Compliant</span>
+<p style="color:var(--text3);font-size:0.8em;margin-top:6px;">{compliant}/{total_ctl} controls &bull; {finding_count} findings</p></div>'''
+
+        return f'''<div class="compliance"><h3>Compliance Impact Assessment</h3>
+<div class="c-grid">{cards}</div>
+<table class="comp-table" style="margin-top:16px;">
+<thead><tr><th>Framework</th><th>Controls</th><th>Compliant</th><th>Score</th><th>Related Findings</th></tr></thead>
+<tbody>{rows}</tbody>
+</table>
+</div>'''
+
+    def _render_ai(self, ai_analysis):
+        if not ai_analysis: return ''
+        a = ai_analysis if isinstance(ai_analysis, dict) else {}
+        html = '<div class="ai-box"><h3>AI-Assisted Analysis</h3>'
+        if 'error' in a:
+            html += f'<p style="color:var(--danger)">{a["error"]}</p>'
+        else:
+            if a.get('analysis'): html += f'<p><strong>Summary:</strong> {a["analysis"]}</p>'
+            if a.get('recommendations'):
+                html += '<p><strong>Recommendations:</strong></p><ul>' + ''.join(f'<li>{r}</li>' for r in a['recommendations'][:5]) + '</ul>'
+        return html + '</div>'
+
+    def _render_findings(self, all_findings):
+        if not all_findings:
+            return '<div style="background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:30px;text-align:center;"><p style="color:var(--success);font-size:1.1em;">No vulnerabilities identified.</p></div>'
+
+        html = ''
+        for i, f in enumerate(all_findings, 1):
+            sev = f.get('severity', 'Info')
+            cat = f.get('category', 'web')
+            cvss = f.get('cvss', {})
+            risk = f.get('risk_assessment', {})
+            poc = f.get('poc', {})
+            color = self.COLORS.get(sev, '#64748b')
+
+            verified = f.get('verified', False)
+            ver_badge = f'<span class="verified-badge" style="background:#22c55e20;color:#22c55e;border:1px solid #22c55e;">VERIFIED</span>' if verified else \
+                        f'<span class="verified-badge" style="background:#ef444420;color:#ef4444;border:1px solid #ef4444;">UNVERIFIED</span>'
+            ver_data = 'verified' if verified else 'unverified'
+
+            html += f'''<div class="finding show" data-severity="{sev}" data-category="{cat}" data-verified="{ver_data}">
+<div class="finding-header">
+<span class="chev">&#9654;</span>
+<span class="type">#{i} {html_escape(f.get("type","Unknown"))}</span>
+{ver_badge}
+<span class="badge" style="background:{color};color:#fff">{sev}</span>
+<span class="tag">CVSS {cvss.get("score","N/A") if isinstance(cvss, dict) else "N/A"}</span>
+<span class="tag">{cat.replace("_"," ").title()}</span>
+</div>
+<div class="finding-body">
+<div class="section"><h4>Location</h4><div class="grid">
+<div class="g-item"><div class="l">URL / File</div><div class="v">{html_escape(f.get("url","N/A"))}</div></div>
+{f'<div class="g-item"><div class="l">Line</div><div class="v">{f.get("line","")}</div></div>' if f.get("line") else ''}
+<div class="g-item"><div class="l">Severity</div><div class="v" style="color:{color}">{sev}</div></div>
+<div class="g-item"><div class="l">CVSS Vector</div><div class="v" style="font-size:0.8em">{cvss.get("vector","") if isinstance(cvss, dict) else ""}</div></div>
+</div></div>'''
+
+            html += f'''<div class="section"><h4>Description</h4><p>{html_escape(f.get("description",""))}</p></div>'''
+            if f.get('business_impact'):
+                html += f'<div class="section"><h4>Business Impact</h4><p>{html_escape(f["business_impact"])}</p></div>'
+
+            html += f'''<div class="section"><h4>Risk Assessment</h4><div class="grid">
+<div class="g-item"><div class="l">Likelihood</div><div class="v">{risk.get("likelihood","N/A")}</div></div>
+<div class="g-item"><div class="l">Impact</div><div class="v">{risk.get("impact","N/A")}</div></div>
+<div class="g-item"><div class="l">Overall Risk</div><div class="v" style="color:{color}">{risk.get("risk","N/A")}</div></div>
+</div></div>'''
+
+            ver = f.get('verification', {})
+            if ver:
+                vcolor = '#22c55e' if ver.get('verified') else '#ef4444'
+                vstatus = 'VERIFIED' if ver.get('verified') else 'UNVERIFIED'
+                html += f'''<div class="section"><h4>Cross-Verification</h4><div class="grid">
+<div class="g-item"><div class="l">Status</div><div class="v" style="color:{vcolor}">{vstatus}</div></div>
+<div class="g-item"><div class="l">Method</div><div class="v">{html_escape(ver.get("method",""))}</div></div>
+<div class="g-item"><div class="l">Confidence</div><div class="v">{ver.get("confidence","").title()}</div></div>
+</div><p style="color:var(--text2);font-size:0.85em;margin-top:6px;">{html_escape(ver.get("detail",""))}</p></div>'''
+
+            if f.get('evidence'):
+                html += f'<div class="section"><h4>Evidence</h4><div class="code">{html_escape(f["evidence"])}</div></div>'
+
+            curl = poc.get('curl_command', '')
+            if curl:
+                html += f'<div class="section"><h4>Proof of Concept</h4><div class="code">{html_escape(curl)}</div></div>'
+            if poc.get('poc'):
+                html += f'<div class="section"><h4>Exploit PoC</h4><div class="code">{html_escape(poc["poc"][:600])}</div></div>'
+            if f.get('reproduction_steps'):
+                html += '<div class="section"><h4>Reproduction</h4><ul>' + ''.join(f'<li>{html_escape(s)}</li>' for s in f['reproduction_steps']) + '</ul></div>'
+            if f.get('remediation'):
+                html += '<div class="section"><h4>Remediation</h4><ul>' + ''.join(f'<li>{html_escape(r)}</li>' for r in f['remediation'][:5]) + '</ul></div>'
+            if f.get('compliance'):
+                html += '<div class="section"><h4>Compliance</h4><p>' + ' '.join(f'<span class="tag">{html_escape(c)}</span>' for c in f['compliance']) + '</p></div>'
+
+            html += '</div></div>'
+        return html
+
+    def _render_crawl(self, crawl_results):
+        if not crawl_results:
+            return ''
+        pages = crawl_results.get('pages', [])
+        if not pages:
+            return ''
+        forms = crawl_results.get('forms', [])
+        endpoints = crawl_results.get('endpoints', set())
+        js = crawl_results.get('js_files', [])
+        ext = crawl_results.get('external_links', set())
+        html = '<div class="chart-section"><h3>Crawl Results</h3><div class="grid">'
+        html += f'<div class="g-item"><div class="l">Pages Crawled</div><div class="v">{len(pages)}</div></div>'
+        html += f'<div class="g-item"><div class="l">Forms Found</div><div class="v">{len(forms)}</div></div>'
+        html += f'<div class="g-item"><div class="l">Endpoints</div><div class="v">{len(endpoints)}</div></div>'
+        html += f'<div class="g-item"><div class="l">JS Files</div><div class="v">{len(js)}</div></div>'
+        html += f'<div class="g-item"><div class="l">External Links</div><div class="v">{len(ext)}</div></div>'
+        html += '</div>'
+        if forms:
+            html += '<p style="color:var(--text2);margin-top:12px;font-size:0.85em;">Forms requiring review:</p><ul>'
+            for form in forms[:8]:
+                html += f'<li style="font-size:0.85em;color:var(--text2);">{form["method"]} {html_escape(form["url"])} ({len(form["inputs"])} params)</li>'
+            html += '</ul>'
+        return html + '</div>'
+
+    def save_report(self, html_content, filepath=None):
+        if not filepath:
+            filepath = f'report_{datetime.now().strftime("%Y%m%d_%H%M%S")}.html'
+        with open(filepath, 'w', encoding='utf-8') as f:
+            f.write(html_content)
+        return filepath
