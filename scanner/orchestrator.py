@@ -30,7 +30,8 @@ class ScanOrchestrator:
     def __init__(self, target_url: str, deep_scan: bool = False, 
                  methodology: str = 'all', timeout: int = 15,
                  use_ai: bool = True, cookie: str = None, auth_header: str = None,
-                 validate: bool = False, headless: bool = False):
+                 validate: bool = False, headless: bool = False,
+                 proxy: str = None):
         self.target_url = validate_url(target_url)
         self.deep_scan = deep_scan
         self.methodology = methodology.lower()
@@ -58,6 +59,8 @@ class ScanOrchestrator:
         self.verification_stats = {'verified': 0, 'unverified': 0, 'total': 0}
         self.headless_browser = None
         self.exploit_validator = None
+        if proxy:
+            self.infrastructure.set_proxy(proxy)
         if validate:
             self.exploit_validator = ExploitValidator(timeout=timeout)
         self.exploit_validation_stats = {'attempted': 0, 'confirmed': 0, 'failed': 0}

@@ -14,7 +14,7 @@ SECRET_PATTERNS = {
     'AWS Access Key': (r'AKIA[0-9A-Z]{16}', 'AWS access keys grant programmatic access to AWS resources'),
     'AWS Secret Key': (r'(?i)aws[_-]?secret[_-]?access[_-]?key[\s]*[:=][\s]*["\'][A-Za-z0-9+/]{40}["\']', 'AWS secret key allows full API access'),
     'GitHub Token': (r'gh[ps]_[A-Za-z0-9]{36,}', 'GitHub tokens can access repositories and actions'),
-    'GitHub Old Token': (r'[A-Za-z0-9]{40}', 'Potential GitHub token (40-char hex)'),
+    'GitHub Old Token': (r'(?<![A-Za-z0-9])[a-f0-9]{40}(?![A-Za-z0-9])', 'Potential GitHub token (40-char hex)'),
     'Slack Token': (r'xox[baprs]-[0-9]{10,13}-[0-9]{10,13}-[A-Za-z0-9]{24}', 'Slack tokens grant chat API access'),
     'Slack Webhook': (r'https://hooks\.slack\.com/services/[A-Za-z0-9/]{40,}', 'Slack webhooks can post messages'),
     'Google API Key': (r'AIza[0-9A-Za-z\-_]{35}', 'Google API keys access Google Cloud services'),

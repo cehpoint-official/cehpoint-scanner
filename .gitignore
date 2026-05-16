@@ -21,6 +21,7 @@ findings_*.csv
 source_scan_*.json
 source_scan_*.sarif
 security_report_*.docx
+security_report_*.pdf
 
 # Scan data
 data/*.db

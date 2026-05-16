@@ -19,20 +19,31 @@ def _retry_request(session, url, max_retries=2, timeout=8, method='GET', **kwarg
 
 
 class FindingVerifier:
-    def __init__(self, timeout: int = 8):
+    def __init__(self, timeout: int = 8, delay: float = 0.0, proxy: str = None):
         self.session = requests.Session()
         self.session.headers.update({
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
         })
         self.session.verify = False
         self.timeout = timeout
+        self.delay = delay
+        if proxy:
+            self.session.proxies.update({'http': proxy, 'https': proxy})
         import urllib3; urllib3.disable_warnings()
 
+    def _pace(self):
+        if self.delay > 0:
+            time.sleep(self.delay)
+
     def _get(self, url, **kwargs):
-        return _retry_request(self.session, url, timeout=self.timeout, **kwargs)
+        self._pace()
+        kwargs.setdefault('timeout', self.timeout)
+        return _retry_request(self.session, url, **kwargs)
 
     def _post(self, url, **kwargs):
-        return _retry_request(self.session, url, timeout=self.timeout, method='POST', **kwargs)
+        self._pace()
+        kwargs.setdefault('timeout', self.timeout)
+        return _retry_request(self.session, url, method='POST', **kwargs)
 
     def verify(self, finding: dict) -> dict:
         vuln_type = finding.get('type', '')
@@ -119,8 +130,8 @@ class FindingVerifier:
             alts = [("1' OR SLEEP(0)--", "' AND 1=0 UNION SELECT 1--"), ("1 AND 1=1", "1 AND 1=0")]
             for tp, fp in alts:
                 try:
-                    r1 = self.session.get(f"{base}?x={tp}", timeout=min(self.timeout, 5))
-                    r2 = self.session.get(f"{base}?x={fp}", timeout=min(self.timeout, 5))
+                    r1 = self._get(f"{base}?x={tp}", timeout=min(self.timeout, 5))
+                    r2 = self._get(f"{base}?x={fp}", timeout=min(self.timeout, 5))
                     if abs(len(r1.text) - len(r2.text)) > 20:
                         return self._pass('Boolean SQLi confirmed (re-check)', f'Response diff: {abs(len(r1.text)-len(r2.text))}B')
                 except:
@@ -132,7 +143,7 @@ class FindingVerifier:
     def _recheck_xss(self, finding) -> dict:
         url = finding.get('url', '')
         try:
-            r = self.session.get(url, timeout=self.timeout)
+            r = self._get(url, timeout=self.timeout)
             alt_payloads = ['<img src=x onerror=alert(1)>', '<svg/onload=alert(1)>', '"autofocus onfocus=alert(1)']
             for p in alt_payloads:
                 if p in r.text and '&lt;' not in r.text:
@@ -149,7 +160,7 @@ class FindingVerifier:
             alts = ['| nslookup google.com', '; ping -n 1 127.0.0.1', '& echo RECHECK&']
             for p in alts:
                 try:
-                    r = self.session.get(f"{base}?x={p}", timeout=min(self.timeout, 5))
+                    r = self._get(f"{base}?x={p}", timeout=min(self.timeout, 5))
                     if 'RECHECK' in r.text or 'uid=' in r.text:
                         return self._pass('CMDi confirmed via alt payload', p)
                 except:
@@ -163,7 +174,7 @@ class FindingVerifier:
         alter_payloads = ['....//....//....//etc/passwd', '..\\..\\..\\windows\\win.ini', '/etc/passwd']
         try:
             for payload in alter_payloads:
-                r = self.session.get(url.replace('../../../etc/passwd', payload) if '../../../etc/passwd' in url else url,
+                r = self._get(url.replace('../../../etc/passwd', payload) if '../../../etc/passwd' in url else url,
                                     timeout=min(self.timeout, 5))
                 if 'root:' in r.text or '[fonts]' in r.text:
                     return self._pass('LFI confirmed via alt path', payload)
@@ -180,7 +191,7 @@ class FindingVerifier:
         if not name:
             name = finding.get('type', '')
         try:
-            r = self.session.get(url, timeout=self.timeout)
+            r = self._get(url, timeout=self.timeout)
             h = {k.lower(): v for k, v in r.headers.items()}
             if name.lower() not in h:
                 return self._pass(f'Header {name} still missing (double-check)', 'Absent on second check')
@@ -216,8 +227,8 @@ class FindingVerifier:
             import urllib.parse as _up
             t_url = f"{base}?x={_up.quote('{\"$gt\":\"\"}')}"
             f_url = f"{base}?x={_up.quote('{\"$ne\":\"\"}')}"
-            r1 = self.session.get(t_url, timeout=min(self.timeout, 5))
-            r2 = self.session.get(f_url, timeout=min(self.timeout, 5))
+            r1 = self._get(t_url, timeout=min(self.timeout, 5))
+            r2 = self._get(f_url, timeout=min(self.timeout, 5))
             if abs(len(r1.text) - len(r2.text)) > 20:
                 return self._pass('NoSQL injection confirmed via alt payloads', f'diff={abs(len(r1.text)-len(r2.text))}B')
             return self._fail('No NoSQL confirmation on re-check')
@@ -227,7 +238,7 @@ class FindingVerifier:
     def _recheck_bucket(self, finding) -> dict:
         url = finding.get('url', '')
         try:
-            r = self.session.get(url, timeout=min(self.timeout, 5))
+            r = self._get(url, timeout=min(self.timeout, 5))
             if r.status_code in (200, 403, 404):
                 return self._pass('Cloud bucket reachable (re-check)', f'HTTP {r.status_code}')
             return self._fail('Bucket not reachable on re-check')
@@ -281,7 +292,7 @@ class FindingVerifier:
         url = finding.get('url', '')
         payload = finding.get('payload', '<script>alert(1)</script>')
         try:
-            r = self.session.get(url, timeout=self.timeout)
+            r = self._get(url, timeout=self.timeout)
             if payload in r.text:
                 escaped = payload.replace('<', '&lt;')
                 if escaped in r.text:
@@ -308,7 +319,7 @@ class FindingVerifier:
 
             second_cmd = ('; echo VERIFIED', '| echo VERIFIED')[0]
             test_url = f"{base}?{param}={second_cmd}"
-            r = self.session.get(test_url, timeout=self.timeout)
+            r = self._get(test_url, timeout=self.timeout)
             if 'VERIFIED' in r.text:
                 return self._pass('Command injection confirmed', 'VERIFIED output found in response')
             return self._fail('No output-based confirmation')
@@ -318,7 +329,7 @@ class FindingVerifier:
     def _verify_ssti(self, finding) -> dict:
         url = finding.get('url', '')
         try:
-            r1 = self.session.get(url, timeout=self.timeout)
+            r1 = self._get(url, timeout=self.timeout)
             parsed = urlparse(url)
             pairs = [p.split('=', 1) for p in parsed.query.split('&') if '=' in p]
             if not pairs: return self._fail('No parameters')
@@ -327,7 +338,7 @@ class FindingVerifier:
 
             alt_payload = '{{8*8}}'
             test_url = f"{base}?{param}={alt_payload}"
-            r2 = self.session.get(test_url, timeout=self.timeout)
+            r2 = self._get(test_url, timeout=self.timeout)
             if '64' in r2.text and '{{8*8}}' not in r2.text:
                 return self._pass('SSTI confirmed with alternate payload', '8*8 evaluated to 64')
             return self._fail('No SSTI confirmation with alternate payload')
@@ -337,7 +348,7 @@ class FindingVerifier:
     def _verify_lfi(self, finding) -> dict:
         url = finding.get('url', '')
         try:
-            r = self.session.get(url, timeout=self.timeout)
+            r = self._get(url, timeout=self.timeout)
             if 'root:' in r.text and 'bin' in r.text:
                 return self._pass('LFI confirmed - /etc/passwd readable', 'root: and /bin/ paths visible')
             if '[fonts]' in r.text:
@@ -362,7 +373,7 @@ class FindingVerifier:
                 param = pairs[0][0]
                 base = url.split('?')[0]
                 test_url = f"{base}?{param}=http://127.0.0.1:8080/"
-                r = self.session.get(test_url, timeout=self.timeout)
+                r = self._get(test_url, timeout=self.timeout)
                 if r.status_code != 502 and r.status_code != 504:
                     return self._pass('SSRF confirmed - internal service reachable', f'Status: {r.status_code}')
             except:
@@ -373,7 +384,7 @@ class FindingVerifier:
     def _verify_open_redirect(self, finding) -> dict:
         url = finding.get('url', '')
         try:
-            r = self.session.get(url, timeout=self.timeout, allow_redirects=False)
+            r = self._get(url, timeout=self.timeout, allow_redirects=False)
             loc = r.headers.get('Location', '')
             if 'evil.com' in loc and r.status_code in [301, 302, 303, 307, 308]:
                 return self._pass('Open redirect confirmed', f'Redirects to: {loc}')
@@ -407,7 +418,7 @@ class FindingVerifier:
         evidence = finding.get('evidence', '')
         header_name = evidence.replace('Header ', '').replace(' not set', '').strip()
         try:
-            r = self.session.get(url, timeout=self.timeout)
+            r = self._get(url, timeout=self.timeout)
             h = {k.lower(): v for k, v in r.headers.items()}
             if header_name.lower() not in h:
                 return self._pass(f'Header {header_name} confirmed missing', 'Still absent on re-check')
@@ -418,7 +429,7 @@ class FindingVerifier:
     def _verify_crlf(self, finding) -> dict:
         url = finding.get('url', '')
         try:
-            r = self.session.get(url, timeout=self.timeout)
+            r = self._get(url, timeout=self.timeout)
             if 'X-Injected' in r.text or 'injected=' in r.text or 'injected<' in r.text:
                 return self._pass('CRLF injection confirmed', 'Injected headers/bodies visible')
             for hname, hval in r.headers.items():
@@ -455,7 +466,7 @@ class FindingVerifier:
     def _verify_ldap(self, finding) -> dict:
         url = finding.get('url', '')
         try:
-            r1 = self.session.get(url, timeout=self.timeout)
+            r1 = self._get(url, timeout=self.timeout)
             baseline_len = len(r1.text)
             parsed = urlparse(url)
             pairs = [p.split('=', 1) for p in parsed.query.split('&') if '=' in p]
@@ -464,7 +475,7 @@ class FindingVerifier:
             param = pairs[0][0]
             base = url.split('?')[0]
             ldap_payload = '*)(uid=*))(|(uid=*'
-            r2 = self.session.get(f"{base}?{param}={ldap_payload}", timeout=self.timeout)
+            r2 = self._get(f"{base}?{param}={ldap_payload}", timeout=self.timeout)
             if abs(len(r2.text) - baseline_len) > 30:
                 return self._pass('LDAP injection confirmed via response difference',
                                   f'Payload changed response by {abs(len(r2.text)-baseline_len)}B')
@@ -483,8 +494,8 @@ class FindingVerifier:
             base = url.split('?')[0]
             true_payload = "' or '1'='1"
             false_payload = "' or '1'='2"
-            r1 = self.session.get(f"{base}?{param}={true_payload}", timeout=self.timeout)
-            r2 = self.session.get(f"{base}?{param}={false_payload}", timeout=self.timeout)
+            r1 = self._get(f"{base}?{param}={true_payload}", timeout=self.timeout)
+            r2 = self._get(f"{base}?{param}={false_payload}", timeout=self.timeout)
             if abs(len(r1.text) - len(r2.text)) > 20:
                 return self._pass('XPath injection confirmed via boolean comparison',
                                   f'Diff: {abs(len(r1.text)-len(r2.text))}B')
@@ -502,8 +513,8 @@ class FindingVerifier:
             base = url.split('?')[0]
             t_url = f"{base}?{param}={requests.utils.quote('{\"$gt\":\"\"}')}"
             f_url = f"{base}?{param}={requests.utils.quote('{\"$ne\":\"\"}')}"
-            r1 = self.session.get(t_url, timeout=self.timeout)
-            r2 = self.session.get(f_url, timeout=self.timeout)
+            r1 = self._get(t_url, timeout=self.timeout)
+            r2 = self._get(f_url, timeout=self.timeout)
             if abs(len(r1.text) - len(r2.text)) > 30:
                 return self._pass('NoSQL injection confirmed via boolean comparison',
                                 f'$gt vs $ne response diff: {abs(len(r1.text)-len(r2.text))} bytes')
@@ -541,7 +552,7 @@ class FindingVerifier:
         try:
             def _req():
                 try:
-                    r = self.session.get(url, timeout=min(self.timeout, 4))
+                    r = self._get(url, timeout=min(self.timeout, 4))
                     return r.status_code
                 except:
                     return 0
@@ -567,7 +578,7 @@ class FindingVerifier:
     def _verify_cloud_bucket(self, finding) -> dict:
         url = finding.get('url', '')
         try:
-            r = self.session.get(url, timeout=self.timeout)
+            r = self._get(url, timeout=self.timeout)
             if r.status_code == 200 and ('Contents' in r.text or 'ListBucketResult' in r.text):
                 return self._pass('Cloud bucket confirmed accessible', 'Bucket listing available')
             if r.status_code == 403:
@@ -580,7 +591,7 @@ class FindingVerifier:
         url = finding.get('url', '')
         try:
             introspection = '{"query":"{__schema{types{name}}}"}'
-            r = self.session.post(url, json=introspection, timeout=self.timeout,
+            r = self._post(url, json=introspection, timeout=self.timeout,
                                 headers={'Content-Type': 'application/json'})
             if r.status_code == 200 and '__schema' in r.text:
                 return self._pass('GraphQL introspection confirmed', 'Schema accessible via introspection query')
@@ -592,7 +603,7 @@ class FindingVerifier:
         url = finding.get('url', '')
         try:
             for _ in range(5):
-                r = self.session.get(url, timeout=self.timeout)
+                r = self._get(url, timeout=self.timeout)
             if r.status_code == 429 or r.status_code == 503:
                 return self._fail('Rate limiting IS present')
             return self._pass('Rate limiting missing', f'{5} requests returned {r.status_code} each time')

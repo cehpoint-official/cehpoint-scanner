@@ -87,7 +87,8 @@ def phase_icon_by_key(key):
     return PHASE_ICONS.get(key, '•')
 
 def scan_target_rich(target_url, use_ai, deep_scan, output_dir, methodology,
-                     cookie=None, auth_header=None, validate=False, headless=False):
+                     cookie=None, auth_header=None, validate=False, headless=False,
+                     proxy=None):
     import threading as _th
     load_dotenv()
 
@@ -101,7 +102,9 @@ def scan_target_rich(target_url, use_ai, deep_scan, output_dir, methodology,
     orchestrator = ScanOrchestrator(target_url, deep_scan=deep_scan,
                                      methodology=methodology, use_ai=use_ai,
                                      cookie=cookie, auth_header=auth_header,
-                                     validate=validate, headless=headless)
+                                     validate=validate, headless=headless,
+                                     proxy=proxy)
+
 
     phases = [
         ('reconnaissance', 'cyan'),
@@ -224,7 +227,8 @@ def results_from_error(orchestrator, target_url, status):
     }
 
 def scan_target(target_url, use_ai=True, deep_scan=False, output_dir=None, methodology='all',
-                cookie=None, auth_header=None, validate=False, headless=False):
+                cookie=None, auth_header=None, validate=False, headless=False,
+                proxy=None):
     if RICH_AVAIL:
         return scan_target_rich(target_url, use_ai, deep_scan, output_dir, methodology,
                                cookie=cookie, auth_header=auth_header, validate=validate,
@@ -235,7 +239,8 @@ def scan_target(target_url, use_ai=True, deep_scan=False, output_dir=None, metho
     orchestrator = ScanOrchestrator(target_url, deep_scan=deep_scan,
                                      methodology=methodology, use_ai=use_ai,
                                      cookie=cookie, auth_header=auth_header,
-                                     validate=validate, headless=headless)
+                                     validate=validate, headless=headless,
+                                     proxy=proxy)
     results = orchestrator.run_all()
     return results, {'elapsed': 0}
 
@@ -333,6 +338,22 @@ def show_results_summary(results, status):
               f'Info: {stats.get("Info",0)} | Total: {len(findings)}')
         print(f'Duration: {duration:.1f}s')
 
+def _generate_pdf(html_path, output_path):
+    try:
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            page = browser.new_page()
+            page.goto(f'file://{os.path.abspath(html_path)}', wait_until='networkidle')
+            page.pdf(path=output_path, format='A4', print_background=True,
+                     margin={'top': '10mm', 'bottom': '10mm', 'left': '10mm', 'right': '10mm'})
+            browser.close()
+        return output_path
+    except Exception as e:
+        print(f'[!] PDF generation failed: {e}')
+        return None
+
+
 def _generate_csv(findings):
     import csv, io
     buf = io.StringIO()
@@ -354,7 +375,7 @@ def _generate_csv(findings):
     return buf.getvalue()
 
 
-def generate_reports(results, output_dir=None):
+def generate_reports(results, output_dir=None, pdf=False):
     target_url = results['target']
     findings = results['findings']
     crawl_results = results['crawl_results']
@@ -387,12 +408,20 @@ def generate_reports(results, output_dir=None):
     with open(csv_path, 'w', newline='') as f:
         f.write(_generate_csv(findings))
 
+    pdf_path = None
+    if pdf:
+        pdf_path = os.path.join(out, f'security_report_{ts}.pdf')
+        pdf_path = _generate_pdf(html_path, pdf_path)
+
     if RICH_AVAIL:
         t = Table(title=f'[{COLORS["accent"]}]Generated Reports[/]', box=box.ROUNDED, title_style='bold')
         t.add_column('Format', style='cyan', width=8)
         t.add_column('Path', style='green')
         t.add_column('Size', style='dim', justify='right')
-        for path, label in [(html_path, 'HTML'), (json_path, 'JSON'), (docx_path, 'DOCX'), (csv_path, 'CSV')]:
+        items = [(html_path, 'HTML'), (json_path, 'JSON'), (docx_path, 'DOCX'), (csv_path, 'CSV')]
+        if pdf_path:
+            items.append((pdf_path, 'PDF'))
+        for path, label in items:
             try: size = f'{os.path.getsize(path) / 1024:.1f} KB'
             except: size = '-'
             t.add_row(f'📄 {label}', path, size)
@@ -401,8 +430,10 @@ def generate_reports(results, output_dir=None):
         console.print()
     else:
         print(f'\nReports:\n  HTML: {html_path}\n  JSON: {json_path}\n  DOCX: {docx_path}\n  CSV: {csv_path}')
+        if pdf_path:
+            print(f'  PDF: {pdf_path}')
 
-    return {'html': html_path, 'json': json_path, 'docx': docx_path, 'csv': csv_path}
+    return {'html': html_path, 'json': json_path, 'docx': docx_path, 'csv': csv_path, 'pdf': pdf_path}
 
 def show_finding_details(findings, sev_filter=None):
     if not RICH_AVAIL or not findings:
@@ -499,7 +530,7 @@ def scan_source_code(scan_path, output_dir=None):
 
     return findings
 
-def interactive_menu():
+def interactive_menu(proxy=None):
     console.print(Panel(
         f'[bold {COLORS["accent"]}]Welcome to {BRAND["tool"]}[/]\n'
         f'[dim]Choose your audit mode below[/]',
@@ -557,11 +588,13 @@ def interactive_menu():
         return
 
     results, status = scan_target_rich(target, use_ai, full, '', methodology,
-                                       validate=full, headless=full)
+                                       validate=full, headless=full,
+                                       proxy=proxy)
     show_results_summary(results, status)
 
     if Confirm.ask('[bold cyan]Generate reports?', default=True):
-        generate_reports(results)
+        generate_pdf = Confirm.ask('[bold cyan]Generate PDF?', default=False)
+        generate_reports(results, pdf=generate_pdf)
     else:
         console.print('[dim]Skipping report generation[/]')
 
@@ -671,6 +704,8 @@ def show_guide():
             '  [cyan]--auth-header[/]    Custom authorization header',
             '  [cyan]--methodology, -m[/] Testing methodology filter (all/owasp/asvs/wstg/nist/ptes/osstmm)',
             '  [cyan]--sarif[/]          Generate SARIF output for CI/CD',
+            '  [cyan]--pdf[/]            Generate PDF report',
+            '  [cyan]--proxy[/]          Proxy URL (e.g. http://127.0.0.1:8080)',
             '  [cyan]--combined[/]       Combined web + source code audit',
             '  [cyan]--list-methodologies[/]  List supported testing methodologies',
             '  [cyan]--list-models[/]    List available AI models',
@@ -730,6 +765,8 @@ QUICK EXAMPLES:
   python main.py https://target.com -m owasp               OWASP Top 10 methodology only
   python main.py --source ./project                        SAST source code audit
   python main.py https://target.com --source ./project --combined
+  python main.py https://target.com --proxy http://127.0.0.1:8080  Via proxy
+  python main.py https://target.com --pdf                  With PDF report
   python main.py --interactive                             Interactive menu mode
   python main.py --guide                                   Full user guide
 
@@ -758,6 +795,8 @@ FLAG CATEGORIES:
 
   [Output]
     --output, -o     Output directory for reports
+    --pdf            Generate PDF report via headless browser
+    --proxy          Proxy URL (e.g. http://127.0.0.1:8080)
     --sarif          Generate SARIF output for CI/CD integration
 
   [Information]
@@ -777,6 +816,7 @@ REPO:  {BRAND['repo']}
     parser.add_argument('--source', '-s', help='Source code directory for SAST audit')
     parser.add_argument('--deep', action=argparse.BooleanOptionalAction, default=True, help='Deep scan (use --no-deep to disable advanced recon/fuzzing)')
     parser.add_argument('--no-ai', action='store_true', help='Disable AI-powered analysis')
+    parser.add_argument('--proxy', help='Proxy URL (e.g. http://127.0.0.1:8080)')
     parser.add_argument('--output', '-o', help='Output directory for reports')
     parser.add_argument('--interactive', '-i', action='store_true', help='Interactive configuration mode')
     parser.add_argument('--guide', '-g', action='store_true', help='Show user guide')
@@ -791,6 +831,8 @@ REPO:  {BRAND['repo']}
                        help='List available AI models')
     parser.add_argument('--sarif', action='store_true',
                        help='Generate SARIF output for CI/CD integration')
+    parser.add_argument('--pdf', action='store_true',
+                       help='Generate PDF report via headless browser')
     parser.add_argument('--combined', action='store_true',
                        help='Run combined web + source code audit')
     parser.add_argument('--validate', action=argparse.BooleanOptionalAction, default=True,
@@ -807,7 +849,7 @@ REPO:  {BRAND['repo']}
 
     if args.interactive or not (args.url or args.source):
         if RICH_AVAIL:
-            interactive_menu()
+            interactive_menu(proxy=args.proxy)
         else:
             print('Interactive mode requires rich library.')
         return
@@ -846,9 +888,10 @@ REPO:  {BRAND['repo']}
     if args.url and args.source and args.combined:
         results, status = scan_target(args.url, not args.no_ai, args.deep, out, args.methodology,
                                       cookie=args.cookie, auth_header=args.auth_header,
-                                      validate=args.validate, headless=args.headless)
+                                      validate=args.validate, headless=args.headless,
+                                      proxy=args.proxy)
         show_results_summary(results, status)
-        generate_reports(results, out)
+        generate_reports(results, out, pdf=args.pdf)
         scan_source_code(args.source, out)
         console_print(f'\n[bold green]Combined audit complete in {status.get("elapsed", 0):.1f}s[/]')
         return
@@ -856,9 +899,10 @@ REPO:  {BRAND['repo']}
     if args.url:
         results, status = scan_target(args.url, not args.no_ai, args.deep, out, args.methodology,
                                       cookie=args.cookie, auth_header=args.auth_header,
-                                      validate=args.validate, headless=args.headless)
+                                      validate=args.validate, headless=args.headless,
+                                      proxy=args.proxy)
         show_results_summary(results, status)
-        generate_reports(results, out)
+        generate_reports(results, out, pdf=args.pdf)
 
     if args.source:
         scan_source_code(args.source, out)
