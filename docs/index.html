@@ -393,7 +393,8 @@
 │   ├── infrastructure.py            # HTTP session, UA rotation, proxy, retry,
 │   │                                # token bucket rate limiter
 │   ├── config.py                    # Scan profiles, YAML/JSON config loading
-│   └── poc_generator.py             # Alias for ExploitEngine
+│   ├── poc_generator.py             # Alias for ExploitEngine
+│   └── openrouter_ai.py             # Compatibility alias re-exporting SuperpowerAI
 │
 ├── reporter/                        # Report generation
 │   ├── report_generator.py          # Interactive HTML + compliance matrix + trend
@@ -405,6 +406,13 @@
 │                                    # StructuredLogger (JSON-formatted logs)
 │
 ├── tests/                           # 32 passing tests (8 test files)
+│   ├── conftest.py                  # Pytest fixtures (sample findings, mock response)
+│   ├── test_helpers.py              # URL validation, severity enum, thread pool
+│   ├── test_main.py                 # CLI parser flags (positional, defaults, flags)
+│   ├── test_report_generator.py     # SARIF export, HTML report, CSV export
+│   ├── test_vulnerability_scanner.py# Constructor + config
+│   ├── test_injection_engine.py     # Init, build_url, param extraction
+│   └── test_infrastructure.py       # Token bucket + infrastructure manager
 ├── .github/workflows/               # CI/CD pipeline (CodeQL, SBOM, Slack)
 ├── .github/dependabot.yml           # Weekly dep updates (pip + GHA)
 ├── .pre-commit-config.yaml          # Pre-commit hooks (bandit, flake8, secrets)

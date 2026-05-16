@@ -345,7 +345,8 @@ main.py                             120 lines — thin entry point (imports + ma
 │   ├── oast_detector.py            interact.sh async callback detection for blind XXE/SSRF
 │   ├── form_authenticator.py       CSRF-aware form-based login automation
 │   ├── config.py                   Scan profiles, YAML/JSON config loading, profile merging
-│   └── poc_generator.py            Alias for ExploitEngine
+│   ├── poc_generator.py            Alias for ExploitEngine
+│   └── openrouter_ai.py            Compatibility alias re-exporting SuperpowerAI
 │
 ├── reporter/                       # Report generation
 │   ├── __init__.py                 generate_reports(), _generate_csv(), _generate_pdf()
