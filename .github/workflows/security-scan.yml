@@ -50,7 +50,7 @@ jobs:
           python -m playwright install chromium --with-deps
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@v2
+        uses: github/codeql-action/init@v4
         with:
           languages: python
 
@@ -78,12 +78,12 @@ jobs:
         run: python main.py --sbom --output ./reports
 
       - name: CodeQL Analyze
-        uses: github/codeql-action/analyze@v2
+        uses: github/codeql-action/analyze@v4
         with:
           category: "python-analysis"
 
       - name: Upload SARIF to GitHub Security Tab
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: ./reports/*.sarif
           category: cehpoint-scanner
