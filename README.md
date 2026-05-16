@@ -191,46 +191,60 @@ Phase 12: AI Analysis         — Attack chain chaining, prioritization, false-p
 ## Architecture
 
 ```
-├── main.py                      CLI entrypoint, orchestration, interactive menu
-├── .env                         API key configuration (auto-created)
-├── reports/                     Generated reports (HTML, DOCX, JSON, SARIF, CSV, PDF)
+main.py                             120 lines — thin entry point (imports + main())
 │
-├── core/
-│   ├── ai_engine.py             OpenRouter AI client with deterministic fallback
-│   ├── cvss.py                  CVSS 3.1 calculator, business impact, remediation, compliance
-│   ├── storage.py               SQLite scan history storage
-│   ├── dependency_manager.py    Auto-installer for pip packages + Playwright Chromium
-│   ├── headless_browser.py      Playwright-based headless browser wrapper
-│   └── branding.py              Brand assets, colors, phase icons
+├── cli/                            # User interface layer
+│   ├── __init__.py                 RICH_AVAIL singleton + Console
+│   ├── parser.py                   Argument parser (all CLI flags)
+│   ├── ui.py                       Banner, phase helpers, console_print
+│   ├── display.py                  Results summary, finding details panels
+│   ├── guide.py                    Full user guide renderer
+│   └── interactive.py              Menu-driven interactive mode
 │
-├── scanner/
-│   ├── orchestrator.py          12-phase scan pipeline coordinator
-│   ├── crawler.py               Web crawler with form/endpoint/JS extraction
-│   ├── injection_engine.py      13+ injection types + HTTP smuggling (CL.TE/TE.CL/TE.TE)
-│   ├── vulnerability_scanner.py OWASP Top 10, cache poisoning, GraphQL, DOM XSS, WebSocket
-│   ├── auth_scanner.py          JWT, OAuth, CORS, session, brute-force detection
-│   ├── api_scanner.py           REST API security testing
-│   ├── recon_scanner.py         OSINT, DNS, WHOIS, technology fingerprinting
-│   ├── advanced_recon.py        crt.sh, Google dorking, S3 buckets, subdomain takeover
-│   ├── network_scanner.py       Port scanning, SSL/TLS audit, DNS security
-│   ├── exploit_engine.py        PoC generation per vulnerability type
-│   ├── exploit_validator.py     Confirmation with safe payloads
-│   ├── verifier.py              Multi-method verification with retry + rate-limiting
-│   ├── fuzzer.py                Parameter fuzzing, hidden file discovery
-│   ├── infrastructure.py        Session management, WAF bypass, proxy, adaptive rate limiting
-│   ├── source_code_scanner.py   SAST: 10+ vuln patterns, 21+ secret patterns
-│   ├── dependency_scanner.py    Manifest parsing + OSV.dev / GitHub Advisory live queries
-│   ├── oast_detector.py         interact.sh callback detection for blind XXE/SSRF
-│   ├── form_authenticator.py    CSRF-aware form-based login automation
-│   └── poc_generator.py         Alias for ExploitEngine
+├── core/                           # Shared infrastructure
+│   ├── ai_engine.py                OpenRouter AI client + deterministic fallback
+│   ├── environment.py              Setup: API key prompt, dep check, Playwright, ready confirm
+│   ├── cvss.py                     CVSS 3.1 calculator, business impact, remediation, compliance
+│   ├── storage.py                  SQLite scan history storage
+│   ├── dependency_manager.py       Auto-installer for pip packages + Playwright Chromium
+│   ├── headless_browser.py         Playwright-based headless browser wrapper
+│   └── branding.py                 Brand assets, colors, phase icons
 │
-├── reporter/
-│   ├── report_generator.py      HTML with embedded Chart.js, executive summary, compliance matrix
-│   ├── docx_reporter.py         Professional DOCX with cover page, TOC, remediation roadmap
-│   └── sarif_exporter.py        SARIF v2.1.0 for GitHub Advanced Security / CI/CD
+├── scanner/                        # All scanning modules
+│   ├── launcher.py                 scan_target(), scan_target_rich() (was in main.py)
+│   ├── orchestrator.py             12-phase scan pipeline coordinator
+│   ├── crawler.py                  Web crawler with form/endpoint/JS extraction
+│   ├── injection_engine.py         13+ injection types + HTTP smuggling
+│   ├── vulnerability_scanner.py    OWASP Top 10, cache poisoning, GraphQL, DOM XSS, WebSocket
+│   ├── auth_scanner.py             JWT, OAuth, CORS, session, brute-force detection
+│   ├── api_scanner.py              REST API security testing
+│   ├── recon_scanner.py            OSINT, DNS, WHOIS, technology fingerprinting
+│   ├── advanced_recon.py           crt.sh, Google dorking, S3 buckets, subdomain takeover
+│   ├── network_scanner.py          Port scanning, SSL/TLS audit, DNS security
+│   ├── exploit_engine.py           PoC generation per vulnerability type
+│   ├── exploit_validator.py        Confirmation with safe payloads
+│   ├── verifier.py                 Multi-method verification with retry + rate-limiting
+│   ├── fuzzer.py                   Parameter fuzzing, hidden file discovery
+│   ├── infrastructure.py           Session management, WAF bypass, proxy, adaptive rate limiting
+│   ├── source_code_scanner.py      SAST: 10+ vuln patterns, 21+ secret patterns
+│   ├── dependency_scanner.py       Manifest parsing + OSV.dev / GitHub Advisory live queries
+│   ├── oast_detector.py            interact.sh callback detection for blind XXE/SSRF
+│   ├── form_authenticator.py       CSRF-aware form-based login automation
+│   └── poc_generator.py            Alias for ExploitEngine
 │
-└── utils/
-    └── helpers.py               URL validation, severity enum, thread pool utilities
+├── reporter/                       # Report generation
+│   ├── __init__.py                 generate_reports(), _generate_csv(), _generate_pdf()
+│   ├── report_generator.py         HTML with embedded Chart.js, executive summary, compliance matrix
+│   ├── docx_reporter.py            Professional DOCX with cover page, TOC, remediation roadmap
+│   └── sarif_exporter.py           SARIF v2.1.0 for GitHub Advanced Security / CI/CD
+│
+├── utils/
+│   └── helpers.py                  URL validation, severity enum, thread pool utilities
+│
+├── .env                            API key configuration (auto-created)
+├── reports/                        Generated reports (HTML, DOCX, JSON, SARIF, CSV, PDF, JSONL)
+└── .github/workflows/
+    └── security-scan.yml           GitHub Actions CI/CD pipeline
 ```
 
 ---
