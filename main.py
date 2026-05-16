@@ -6,9 +6,37 @@ from datetime import datetime
 from core.dependency_manager import ensure_dependencies
 ensure_dependencies(quiet=True)
 
+# Auto-create .env template if missing
+if not os.path.exists('.env') and not os.path.exists('.env.example'):
+    with open('.env', 'w') as f:
+        f.write('# Cehpoint Scanner Configuration\n')
+        f.write('# Get your free API key at: https://openrouter.ai/keys\n')
+        f.write(f'OPENROUTER_API_KEY=your_api_key_here\n')
+    print(f'[+] Created .env template — set your OPENROUTER_API_KEY to enable AI analysis')
+elif not os.path.exists('.env') and os.path.exists('.env.example'):
+    import shutil
+    shutil.copy('.env.example', '.env')
+    print(f'[+] Created .env from .env.example')
+
 from dotenv import load_dotenv
+load_dotenv()
 warnings.filterwarnings('ignore')
 import urllib3; urllib3.disable_warnings()
+
+# Prompt for API key if still placeholder
+api_key = os.getenv('OPENROUTER_API_KEY', '')
+if not api_key or api_key == 'your_api_key_here':
+    try:
+        from rich.prompt import Prompt
+        ans = Prompt.ask('[bold yellow]OpenRouter API key not set. Enter one now (or press Enter to skip)', default='')
+        if ans.strip():
+            with open('.env', 'w') as f:
+                f.write('# Cehpoint Scanner Configuration\n')
+                f.write(f'OPENROUTER_API_KEY={ans.strip()}\n')
+            os.environ['OPENROUTER_API_KEY'] = ans.strip()
+            print('[green]✓ API key saved to .env[/]')
+    except:
+        print('Set OPENROUTER_API_KEY in .env for AI analysis')
 
 from scanner.orchestrator import ScanOrchestrator
 from scanner.source_code_scanner import SourceCodeScanner
