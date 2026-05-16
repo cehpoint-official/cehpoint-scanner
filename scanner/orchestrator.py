@@ -564,6 +564,9 @@ class ScanOrchestrator:
 
         blind_findings = []
 
+        # Start async polling immediately (non-blocking)
+        self.oast.start_async_poll(poll_delay=10, interval=3)
+
         for page in (self.crawl_results.get('pages', []) or []):
             url = page.get('url', '')
             if not url:
@@ -585,8 +588,8 @@ class ScanOrchestrator:
                 except:
                     pass
 
-        self.live_detail = 'Waiting for OAST callbacks...'
-        callbacks = self.oast.verify_blind(None, poll_delay=15)
+        self.live_detail = 'Checking for OAST callbacks...'
+        callbacks = self.oast.get_async_results(timeout=45)
 
         if callbacks:
             for cb_event in callbacks:

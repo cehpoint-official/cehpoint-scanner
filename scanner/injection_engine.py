@@ -928,6 +928,38 @@ class InjectionEngine:
                 'confidence':'low'})
         return findings
 
+    def test_host_header_injection(self, url: str, params=None) -> list:
+        findings = []
+        parsed = urlparse(url)
+        original_host = parsed.netloc
+        base = f'{parsed.scheme}://{parsed.netloc}'
+        test_hosts = [
+            'evil.com',
+            'localhost',
+            '127.0.0.1',
+            'internal.service.local',
+            f'{original_host}.evil.com',
+        ]
+        for host in test_hosts:
+            try:
+                r = self.session.get(base, headers={'Host': host},
+                                     timeout=min(self.timeout, 6), verify=False)
+                if r.status_code not in (400, 421, 422):
+                    if host in r.text or host in r.headers.get('Location', ''):
+                        findings.append({
+                            'type': 'Host Header Injection',
+                            'url': url,
+                            'payload': f'Host: {host}',
+                            'evidence': f'Host value "{host}" reflected in response. Status: {r.status_code}',
+                            'confidence': 'high' if host in r.text else 'medium',
+                        })
+                        break
+                    if r.status_code == 200 and host not in r.text:
+                        continue
+            except:
+                continue
+        return findings
+
     def test_all_payloads(self, url: str, params: list) -> list:
         all_findings = []
 
@@ -946,6 +978,7 @@ class InjectionEngine:
             ('CRLF Injection', self.test_crlf),
             ('Prototype Pollution', self.test_prototype_pollution),
             ('Race Condition', self.test_race_condition),
+            ('Host Header Injection', self.test_host_header_injection),
         ]
 
         executor = ThreadPoolExecutor(max_workers=6)
