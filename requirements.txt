@@ -10,5 +10,5 @@ dnspython>=2.4.0
 tldextract>=5.0.0
 python-docx>=1.0.0
 lxml>=4.9.0
-playwright>=1.48.0
+playwright>=1.59.0
 websockets>=12.0
