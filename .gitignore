@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+*.egg
+venv/
+.venv/
+env/
+
+# Environment
+.env
+*.env.local
+
+# Reports / scan output
+security_report_*.html
+findings_*.json
+source_scan_*.json
+source_scan_*.sarif
+security_report_*.docx
+
+# Scan data
+data/*.db
+data/*.json
+scan_data/
+output/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# Playwright browsers (auto-downloaded)
+ms-playwright/

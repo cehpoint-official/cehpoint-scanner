@@ -1,0 +1,209 @@
+import math
+
+
+class CVSS3Calculator:
+    def __init__(self):
+        self.METRIC_VALUES = {
+            'AV': {'N': 0.85, 'A': 0.62, 'L': 0.55, 'P': 0.2},
+            'AC': {'L': 0.77, 'H': 0.44},
+            'PR': {'N': 0.85, 'L': 0.62, 'H': 0.27},
+            'UI': {'N': 0.85, 'R': 0.62},
+            'S': {'U': None, 'C': None},
+            'C': {'H': 0.56, 'L': 0.22, 'N': 0},
+            'I': {'H': 0.56, 'L': 0.22, 'N': 0},
+            'A': {'H': 0.56, 'L': 0.22, 'N': 0},
+        }
+        self.METRIC_NAMES = {
+            'AV': 'Attack Vector', 'AC': 'Attack Complexity',
+            'PR': 'Privileges Required', 'UI': 'User Interaction',
+            'S': 'Scope', 'C': 'Confidentiality',
+            'I': 'Integrity', 'A': 'Availability'
+        }
+        self.AV_CHOICES = {'N': 'Network', 'A': 'Adjacent', 'L': 'Local', 'P': 'Physical'}
+        self.AC_CHOICES = {'L': 'Low', 'H': 'High'}
+        self.PR_CHOICES = {'N': 'None', 'L': 'Low', 'H': 'High'}
+        self.UI_CHOICES = {'N': 'None', 'R': 'Required'}
+        self.S_CHOICES = {'U': 'Unchanged', 'C': 'Changed'}
+        self.CIA_CHOICES = {'H': 'High', 'L': 'Low', 'N': 'None'}
+
+    def calculate(self, av, ac, pr, ui, s, c, i, a):
+        av_score = self.METRIC_VALUES['AV'][av]
+        ac_score = self.METRIC_VALUES['AC'][ac]
+        ui_score = self.METRIC_VALUES['UI'][ui]
+        c_score = self.METRIC_VALUES['C'][c]
+        i_score = self.METRIC_VALUES['I'][i]
+        a_score = self.METRIC_VALUES['A'][a]
+
+        if s == 'U':
+            pr_score = self.METRIC_VALUES['PR'][pr]
+            iss = 1 - ((1 - c_score) * (1 - i_score) * (1 - a_score))
+            impact = 6.42 * iss
+            exp = 8.22 * av_score * ac_score * pr_score * ui_score
+        else:
+            pr_score = 1.07 * (1 - self.METRIC_VALUES['PR'][pr]) if pr != 'N' else self.METRIC_VALUES['PR'][pr]
+            iss = 1 - ((1 - c_score) * (1 - i_score) * (1 - a_score))
+            impact = 7.52 * (iss - 0.029) - 3.25 * ((iss - 0.02) ** 15)
+            exp = 8.22 * av_score * ac_score * pr_score * ui_score
+
+        if impact <= 0:
+            base = 0
+        else:
+            base = round(min(exp + impact, 10), 1)
+
+        severity = self.severity_rating(base)
+        vector = f'CVSS:3.1/AV:{av}/AC:{ac}/PR:{pr}/UI:{ui}/S:{s}/C:{c}/I:{i}/A:{a}'
+
+        return {
+            'score': base,
+            'severity': severity,
+            'vector': vector,
+            'impact': round(impact, 2),
+            'exploitability': round(exp, 2),
+        }
+
+    def severity_rating(self, score):
+        if score == 0: return 'None'
+        if score < 4: return 'Low'
+        if score < 7: return 'Medium'
+        if score < 9: return 'High'
+        return 'Critical'
+
+    def auto_score(self, vuln_type, is_remote=True, requires_auth=False):
+        defaults = {
+            'SQL Injection': {'av': 'N', 'ac': 'L', 'pr': 'N', 'ui': 'N', 's': 'U', 'c': 'H', 'i': 'H', 'a': 'H'},
+            'XSS': {'av': 'N', 'ac': 'L', 'pr': 'N', 'ui': 'R', 's': 'C', 'c': 'L', 'i': 'L', 'a': 'N'},
+            'Command Injection': {'av': 'N', 'ac': 'L', 'pr': 'N', 'ui': 'N', 's': 'U', 'c': 'H', 'i': 'H', 'a': 'H'},
+            'LFI': {'av': 'N', 'ac': 'L', 'pr': 'N', 'ui': 'N', 's': 'U', 'c': 'H', 'i': 'N', 'a': 'N'},
+            'SSRF': {'av': 'N', 'ac': 'L', 'pr': 'N', 'ui': 'N', 's': 'U', 'c': 'L', 'i': 'L', 'a': 'N'},
+            'CSRF': {'av': 'N', 'ac': 'L', 'pr': 'N', 'ui': 'R', 's': 'U', 'c': 'L', 'i': 'L', 'a': 'N'},
+            'IDOR': {'av': 'N', 'ac': 'L', 'pr': 'L', 'ui': 'N', 's': 'U', 'c': 'H', 'i': 'N', 'a': 'N'},
+            'CORS': {'av': 'N', 'ac': 'L', 'pr': 'N', 'ui': 'R', 's': 'C', 'c': 'L', 'i': 'N', 'a': 'N'},
+            'Sensitive Data Exposure': {'av': 'N', 'ac': 'L', 'pr': 'N', 'ui': 'N', 's': 'U', 'c': 'H', 'i': 'N', 'a': 'N'},
+            'Broken Authentication': {'av': 'N', 'ac': 'L', 'pr': 'N', 'ui': 'N', 's': 'C', 'c': 'H', 'i': 'H', 'a': 'L'},
+            'Security Misconfiguration': {'av': 'N', 'ac': 'L', 'pr': 'N', 'ui': 'N', 's': 'U', 'c': 'L', 'i': 'L', 'a': 'N'},
+            'SSTI': {'av': 'N', 'ac': 'L', 'pr': 'N', 'ui': 'N', 's': 'U', 'c': 'H', 'i': 'H', 'a': 'H'},
+            'Deserialization': {'av': 'N', 'ac': 'L', 'pr': 'N', 'ui': 'N', 's': 'U', 'c': 'H', 'i': 'H', 'a': 'H'},
+            'NoSQL Injection': {'av': 'N', 'ac': 'L', 'pr': 'N', 'ui': 'N', 's': 'U', 'c': 'H', 'i': 'H', 'a': 'H'},
+            'LDAP Injection': {'av': 'N', 'ac': 'L', 'pr': 'N', 'ui': 'N', 's': 'U', 'c': 'H', 'i': 'H', 'a': 'L'},
+            'Open Port': {'av': 'N', 'ac': 'L', 'pr': 'N', 'ui': 'N', 's': 'U', 'c': 'L', 'i': 'N', 'a': 'N'},
+            'Directory Listing': {'av': 'N', 'ac': 'L', 'pr': 'N', 'ui': 'N', 's': 'U', 'c': 'L', 'i': 'N', 'a': 'N'},
+            'Hardcoded Secret': {'av': 'N', 'ac': 'L', 'pr': 'N', 'ui': 'N', 's': 'U', 'c': 'H', 'i': 'H', 'a': 'N'},
+            'Insecure Crypto': {'av': 'N', 'ac': 'L', 'pr': 'N', 'ui': 'N', 's': 'U', 'c': 'H', 'i': 'N', 'a': 'N'},
+        }
+
+        params = defaults.get(vuln_type, defaults['Security Misconfiguration'])
+        return self.calculate(
+            av=params['av'], ac=params['ac'], pr=params['pr'],
+            ui=params['ui'], s=params['s'],
+            c=params['c'], i=params['i'], a=params['a']
+        )
+
+
+class RiskAssessment:
+    LIKELIHOODS = ['Very Low', 'Low', 'Medium', 'High', 'Very High']
+    IMPACTS = ['Very Low', 'Low', 'Medium', 'High', 'Very High']
+
+    RISK_MATRIX = {
+        ('Very High', 'Very High'): 'Critical', ('Very High', 'High'): 'Critical',
+        ('Very High', 'Medium'): 'High', ('Very High', 'Low'): 'High', ('Very High', 'Very Low'): 'Medium',
+        ('High', 'Very High'): 'Critical', ('High', 'High'): 'High', ('High', 'Medium'): 'High',
+        ('High', 'Low'): 'Medium', ('High', 'Very Low'): 'Medium',
+        ('Medium', 'Very High'): 'High', ('Medium', 'High'): 'High', ('Medium', 'Medium'): 'Medium',
+        ('Medium', 'Low'): 'Medium', ('Medium', 'Very Low'): 'Low',
+        ('Low', 'Very High'): 'High', ('Low', 'High'): 'Medium', ('Low', 'Medium'): 'Medium',
+        ('Low', 'Low'): 'Low', ('Low', 'Very Low'): 'Low',
+        ('Very Low', 'Very High'): 'Medium', ('Very Low', 'High'): 'Medium',
+        ('Very Low', 'Medium'): 'Low', ('Very Low', 'Low'): 'Low', ('Very Low', 'Very Low'): 'Low',
+    }
+
+    @staticmethod
+    def likelihood_from_cvss(cvss_score):
+        if cvss_score >= 9: return 'Very High'
+        if cvss_score >= 7: return 'High'
+        if cvss_score >= 4: return 'Medium'
+        if cvss_score >= 1: return 'Low'
+        return 'Very Low'
+
+    @staticmethod
+    def impact_from_cvss(cvss_score):
+        if cvss_score >= 9: return 'Very High'
+        if cvss_score >= 7: return 'High'
+        if cvss_score >= 4: return 'Medium'
+        if cvss_score >= 1: return 'Low'
+        return 'Very Low'
+
+    @classmethod
+    def assess(cls, cvss_score):
+        likelihood = cls.likelihood_from_cvss(cvss_score)
+        impact = cls.impact_from_cvss(cvss_score)
+        risk = cls.RISK_MATRIX.get((likelihood, impact), 'Medium')
+        return {'likelihood': likelihood, 'impact': impact, 'risk': risk}
+
+
+BUSINESS_IMPACT = {
+    'SQL Injection': 'Complete database compromise, data theft, regulatory fines up to $4M (GDPR), reputational damage, Ransomware entry point',
+    'XSS': 'Account takeover, session hijacking, malware distribution, phishing campaigns, defacement',
+    'Command Injection': 'Full server compromise, lateral movement, data exfiltration, ransomware deployment',
+    'LFI/RFI': 'Source code disclosure, credential harvesting, RCE chaining, internal network scanning',
+    'SSRF': 'Cloud metadata access (AWS/GCP/Azure), internal service compromise, pivot attacks',
+    'CSRF': 'State-changing actions on behalf of users, fund transfers, password changes, data modification',
+    'IDOR': 'Mass data breach of user records, PII exposure, horizontal/vertical privilege escalation',
+    'CORS': 'Cross-origin data theft, API abuse on behalf of authenticated users',
+    'Sensitive Data Exposure': 'PII breach, regulatory non-compliance (GDPR Art. 32, PCI-DSS Req. 3-4), identity theft',
+    'Broken Authentication': 'Account takeover, credential stuffing attacks, brute force, session hijacking',
+    'Security Misconfiguration': 'Further exploitation chain, data breach, compliance violations',
+    'SSTI': 'RCE on server, full application takeover, data breach',
+    'Deserialization': 'RCE, denial of service, authentication bypass, data tampering',
+    'Insecure Crypto': 'Data decryption, man-in-the-middle, credential harvesting',
+    'Hardcoded Secret': 'Full account compromise, infrastructure access, supply chain attack',
+}
+
+REMEDIATION = {
+    'SQL Injection': ['Use parameterized queries / prepared statements', 'Implement ORM with safe query builders',
+        'Apply strict input validation and whitelisting', 'Use WAF as defense-in-depth',
+        'Principle of least privilege on database accounts', 'Regular SQLi scanning in CI/CD pipeline'],
+    'XSS': ['Implement Content Security Policy (CSP)', 'Use context-aware output encoding',
+        'Apply HTML sanitization libraries (DOMPurify, OWASP Java Encoder)',
+        'Set X-Content-Type-Options: nosniff', 'Use HttpOnly and Secure cookie flags',
+        'Validate and sanitize all user inputs server-side'],
+    'Command Injection': ['Never pass user input directly to system commands',
+        'Use language-specific safe APIs instead of shell execution',
+        'Implement strict command allowlist', 'Escape all shell arguments',
+        'Run application with minimum required privileges'],
+    'LFI/LFR': ['Disable allow_url_include in PHP', 'Use whitelist of allowed files',
+        'Implement proper access controls', 'Validate file paths against directory traversal',
+        'Use a chroot jail or container isolation'],
+    'SSRF': ['Validate and sanitize all URL parameters', 'Use allowlist for outbound connections',
+        'Disable unnecessary URL schemes (file://, dict://, gopher://)',
+        'Implement network segmentation', 'Use SSRF-protected metadata service versions'],
+    'CSRF': ['Use anti-CSRF tokens (synchronizer tokens)', 'Implement SameSite cookie attribute (Strict/Lax)',
+        'Verify Origin and Referer headers', 'Use double-submit cookie pattern',
+        'Require re-authentication for sensitive actions'],
+    'IDOR': ['Implement proper authorization checks on every request',
+        'Use UUIDs instead of sequential IDs', 'Apply Row-Level Security',
+        'Use server-side session to determine user context, not request params'],
+    'Broken Authentication': ['Implement account lockout after failed attempts',
+        'Enforce strong password policy (min 12 chars, complexity)',
+        'Implement MFA/2FA', 'Use secure password hashing (bcrypt/argon2)',
+        'Set secure session cookies with proper timeout'],
+    'Insecure Crypto': ['Use TLS 1.2+ with strong ciphers', 'Use bcrypt/argon2 for passwords',
+        'Use AES-256-GCM for encryption', 'Never roll your own crypto',
+        'Rotate keys regularly', 'Store secrets in vault solutions'],
+    'Hardcoded Secrets': ['Use environment variables or vault solutions',
+        'Implement secret scanning in CI/CD', 'Rotate exposed credentials immediately',
+        'Use managed identity services where possible'],
+}
+
+COMPLIANCE_MAP = {
+    'SQL Injection': ['PCI-DSS 6.5.1', 'OWASP Top 10 A03', 'CWE-89', 'NIST SP 800-53 SI-10'],
+    'XSS': ['PCI-DSS 6.5.7', 'OWASP Top 10 A03', 'CWE-79', 'NIST SP 800-53 SI-10'],
+    'Command Injection': ['PCI-DSS 6.5.2', 'OWASP Top 10 A03', 'CWE-78', 'NIST SP 800-53 SI-10'],
+    'LFI/RFI': ['PCI-DSS 6.5.4', 'OWASP Top 10 A01', 'CWE-22', 'NIST SP 800-53 AC-4'],
+    'SSRF': ['OWASP Top 10 A10', 'CWE-918', 'NIST SP 800-53 SC-7'],
+    'CSRF': ['PCI-DSS 6.5.9', 'OWASP Top 10 A01', 'CWE-352', 'NIST SP 800-53 AC-3'],
+    'IDOR': ['PCI-DSS 7.1', 'OWASP Top 10 A01', 'CWE-639', 'NIST SP 800-53 AC-6'],
+    'Broken Authentication': ['PCI-DSS 8.2', 'OWASP Top 10 A07', 'CWE-287', 'NIST SP 800-53 IA-2'],
+    'Insecure Crypto': ['PCI-DSS 4.1', 'OWASP Top 10 A02', 'CWE-326', 'NIST SP 800-53 SC-13'],
+    'Hardcoded Secrets': ['PCI-DSS 8.2', 'OWASP Top 10 A07', 'CWE-798', 'NIST SP 800-53 IA-5'],
+    'Security Misconfiguration': ['PCI-DSS 2.2', 'OWASP Top 10 A05', 'CWE-16', 'NIST SP 800-53 CM-6'],
+}

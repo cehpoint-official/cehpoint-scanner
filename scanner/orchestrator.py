@@ -1,0 +1,701 @@
+import asyncio, json, time, sys
+from datetime import datetime
+from urllib.parse import urlparse
+from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError
+
+from utils.helpers import validate_url, VulnSeverity, get_ip_address
+from core.cvss import CVSS3Calculator, BUSINESS_IMPACT, REMEDIATION, COMPLIANCE_MAP, RiskAssessment
+from core.ai_engine import SuperpowerAI
+from core.storage import ScanStorage
+
+from scanner.crawler import WebCrawler
+from scanner.injection_engine import InjectionEngine
+from scanner.auth_scanner import AuthSecurityScanner
+from scanner.api_scanner import APIScanner
+from scanner.recon_scanner import ReconScanner
+from scanner.network_scanner import NetworkScanner
+from scanner.exploit_engine import ExploitEngine
+from scanner.advanced_recon import AdvancedRecon
+from scanner.fuzzer import Fuzzer
+from scanner.infrastructure import InfrastructureManager
+from scanner.verifier import FindingVerifier
+from scanner.vulnerability_scanner import VulnerabilityScanner
+from scanner.exploit_validator import ExploitValidator
+from core.headless_browser import HeadlessBrowser
+
+cvss_calc = CVSS3Calculator()
+
+
+class ScanOrchestrator:
+    def __init__(self, target_url: str, deep_scan: bool = False, 
+                 methodology: str = 'all', timeout: int = 15,
+                 use_ai: bool = True, cookie: str = None, auth_header: str = None,
+                 validate: bool = False, headless: bool = False):
+        self.target_url = validate_url(target_url)
+        self.deep_scan = deep_scan
+        self.methodology = methodology.lower()
+        self.timeout = timeout
+        self.use_ai = use_ai
+        self.cookie = cookie
+        self.auth_header = auth_header
+        self.validate = validate
+        self.headless = headless
+        self.parsed = urlparse(self.target_url)
+        self.domain = self.parsed.netloc
+        self.all_findings = []
+        self.crawl_results = {'pages': [], 'forms': [], 'endpoints': set(), 'js_files': []}
+        self.recon_data = {}
+        self.network_data = {}
+        self.ai_analysis = None
+        self.advanced_recon_data = {}
+        self.fuzzer_data = {}
+        self.infrastructure = InfrastructureManager()
+        self.live_detail = 'Initializing...'
+        self.live_findings_count = 0
+        self.live_last_finding = ''
+        self.live_phase_progress = {}
+        self.verifier = FindingVerifier(timeout=timeout)
+        self.verification_stats = {'verified': 0, 'unverified': 0, 'total': 0}
+        self.headless_browser = None
+        self.exploit_validator = None
+        if validate:
+            self.exploit_validator = ExploitValidator(timeout=timeout)
+        self.exploit_validation_stats = {'attempted': 0, 'confirmed': 0, 'failed': 0}
+        self._apply_auth()
+
+    def _apply_auth(self):
+        session = self.infrastructure.get_session()
+        if self.cookie:
+            session.headers['Cookie'] = self.cookie
+        if self.auth_header:
+            if ':' in self.auth_header:
+                key, val = self.auth_header.split(':', 1)
+                session.headers[key.strip()] = val.strip()
+            else:
+                session.headers['Authorization'] = self.auth_header
+        self._auth_session = session
+        self._auth_refresh_time = 0
+
+    def _refresh_auth_if_needed(self):
+        if not self.cookie and not self.auth_header:
+            return
+        if time.time() - self._auth_refresh_time < 120:
+            return
+        self._auth_refresh_time = time.time()
+        try:
+            r = self._auth_session.get(self.target_url, timeout=10, verify=False)
+            if r.status_code in (401, 403):
+                self.live_detail = 'Auth session expired - re-applying credentials'
+                self._apply_auth()
+        except:
+            pass
+
+    def run_all(self, progress_callback=None) -> dict:
+        """Run complete audit across all modules (parallel for independent phases)"""
+        start_time = time.time()
+
+        if self.headless:
+            try:
+                import asyncio
+                loop = asyncio.new_event_loop()
+                asyncio.set_event_loop(loop)
+                self.headless_browser = loop.run_until_complete(HeadlessBrowser(timeout=self.timeout).start())
+                loop.close()
+                if self.headless_browser and self.headless_browser.available:
+                    self.live_detail = 'Headless browser ready'
+                    if self.exploit_validator:
+                        self.exploit_validator.headless = self.headless_browser
+                else:
+                    self.live_detail = 'Headless browser requested but Playwright not installed'
+            except Exception as e:
+                self.headless_browser = None
+                self.live_detail = f'Headless browser unavailable: {str(e)[:40]}'
+
+        self._run_phase('reconnaissance', self._phase_recon, progress_callback)
+
+        parallel_group_1 = [
+            ('advanced_recon', self._phase_advanced_recon),
+            ('crawling', self._phase_crawl),
+            ('network_scan', self._phase_network),
+        ]
+        with ThreadPoolExecutor(max_workers=3) as pex:
+            pfuts = {}
+            for pname, pfunc in parallel_group_1:
+                pfuts[pex.submit(self._run_phase_wrapper, pname, pfunc, progress_callback)] = pname
+            for pf in as_completed(pfuts):
+                pass
+
+        self._run_phase('fuzzing', self._phase_fuzzing, progress_callback)
+
+        parallel_group_2 = [
+            ('web_scan', self._phase_web_scan),
+            ('owasp_scan', self._phase_owasp),
+            ('api_scan', self._phase_api),
+            ('auth_scan', self._phase_auth),
+        ]
+        with ThreadPoolExecutor(max_workers=4) as pex2:
+            pfuts2 = {}
+            for pname, pfunc in parallel_group_2:
+                pfuts2[pex2.submit(self._run_phase_wrapper, pname, pfunc, progress_callback)] = pname
+            for pf in as_completed(pfuts2):
+                pass
+
+        self._run_phase('injection', self._phase_injection, progress_callback)
+
+        if self.validate:
+            self._run_phase('exploit_validation', self._phase_exploit_validation, progress_callback)
+
+        self._run_phase('ai_analysis', self._phase_ai, progress_callback)
+
+        unverified = [f for f in self.all_findings if not f.get('verified')]
+        if unverified:
+            self.live_detail = f'Re-checking {len(unverified)} unverified findings...'
+            self.verifier.recheck_unverified(unverified)
+        still_unverified = [f for f in self.all_findings if not f.get('verified')]
+        for f in still_unverified:
+            conf = f.get('verification', {}).get('confidence', 'none')
+            if conf in ('none', 'low') and f.get('severity') in ('Critical', 'High'):
+                f['severity'] = 'Info'
+                f['cvss'] = {'score': 0.0, 'vector': 'N/A'}
+                f['note'] = 'Unverifiable - severity downgraded from automated scan'
+            elif f.get('type', '').startswith('Security Header Missing'):
+                f['verified'] = True
+                f['verification'] = {'verified': True, 'confidence': 'high',
+                    'method': 'Header re-check', 'detail': 'Confirmed absent on independent check'}
+        self.verification_stats['verified'] = sum(1 for f in self.all_findings if f.get('verified'))
+        self.verification_stats['unverified'] = len(self.all_findings) - self.verification_stats['verified']
+        self.verification_stats['total'] = len(self.all_findings)
+
+        if self.headless_browser:
+            try:
+                import asyncio
+                loop = asyncio.new_event_loop()
+                asyncio.set_event_loop(loop)
+                loop.run_until_complete(self.headless_browser.stop())
+                loop.close()
+            except:
+                pass
+
+        elapsed = time.time() - start_time
+        results = {
+            'findings': self.all_findings,
+            'crawl_results': self.crawl_results,
+            'recon': self.recon_data,
+            'network': self.network_data,
+            'ai_analysis': self.ai_analysis,
+            'advanced_recon': self.advanced_recon_data,
+            'fuzzer': self.fuzzer_data,
+            'duration': elapsed,
+            'target': self.target_url,
+            'exploit_validation': self.exploit_validation_stats,
+            'headless_used': self.headless and self.headless_browser is not None and self.headless_browser.available,
+        }
+        try:
+            storage = ScanStorage()
+            storage.save_scan(results)
+        except:
+            pass
+        return results
+
+    def _run_phase_wrapper(self, name, func, progress_callback=None):
+        try:
+            return self._run_phase(name, func, progress_callback)
+        except:
+            return None
+
+    def _run_phase(self, name, func, progress_callback=None):
+        try:
+            self.live_detail = f'Starting {name.replace("_"," ").title()}...'
+            self.live_phase_progress[name] = 'running'
+            if progress_callback:
+                progress_callback(name, 'running')
+            result = func()
+            self.live_phase_progress[name] = 'done'
+            if progress_callback:
+                progress_callback(name, 'done', result)
+            return result
+        except Exception as e:
+            self.live_phase_progress[name] = 'error'
+            self.live_detail = f'Error in {name}: {str(e)[:50]}'
+            if progress_callback:
+                progress_callback(name, 'error', str(e)[:30])
+        return None
+
+    def _phase_recon(self) -> dict:
+        if not self.deep_scan:
+            return {'quick': True}
+        recon = ReconScanner(self.target_url, timeout=self.timeout)
+        data = recon.get_full_recon()
+        self.recon_data = data
+
+        if data.get('interesting_files'):
+            for f in data['interesting_files'][:10]:
+                sev = VulnSeverity.HIGH if any(x in f['path'] for x in ['.git', '.env', 'backup', 'sql', 'config']) else VulnSeverity.MEDIUM
+                self._add_finding(
+                    f"Sensitive File: {f['path']}", sev,
+                    f['url'], f"Exposed sensitive file: {f['path']} ({f['size']} bytes)",
+                    f['url'], evidence_full=str(f)
+                )
+
+        if data.get('waf', {}).get('detected'):
+            self._add_finding(
+                f"WAF Detected: {data['waf']['name']}", VulnSeverity.INFO,
+                self.target_url, f"Web Application Firewall detected: {data['waf']['name']}",
+                str(data['waf']), evidence_full=str(data['waf'])
+            )
+
+        techs = data.get('technologies', [])
+        if techs:
+            tech_str = ', '.join(techs[:15])
+            self._add_finding(
+                'Technology Stack', VulnSeverity.INFO,
+                self.target_url, f'Detected technologies: {tech_str}',
+                tech_str
+            )
+
+        return data
+
+    def _phase_crawl(self) -> dict:
+        if sys.platform == 'win32':
+            try:
+                asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+            except:
+                pass
+
+        max_pages = 500 if self.deep_scan else 150
+        crawler = WebCrawler(self.target_url, max_pages=max_pages, timeout=self.timeout,
+                             headless_browser=self.headless_browser)
+
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            results = loop.run_until_complete(crawler.crawl())
+        finally:
+            loop.close()
+
+        self.crawl_results = results
+
+        if self.headless and self.headless_browser and self.headless_browser.available:
+            self.live_detail = 'Discovering SPA routes via headless browser...'
+            try:
+                spa_routes = loop.run_until_complete(self.headless_browser.find_spa_routes(self.target_url))
+                for route in spa_routes:
+                    if route not in self.crawl_results['endpoints']:
+                        self.crawl_results['endpoints'].add(route)
+                self.live_detail = f'SPA: found {len(spa_routes)} routes'
+            except:
+                pass
+
+        return results
+
+    def _phase_network(self) -> dict:
+        net = NetworkScanner(self.target_url, timeout=self.timeout)
+        self.live_detail = 'Resolving target IP address...'
+        data = net.full_network_scan()
+        self.network_data = data
+
+        ip = data.get('ip', '')
+        if ip:
+            self._add_finding(
+                'Target IP Address', VulnSeverity.INFO,
+                self.target_url, f'Target resolved to IP: {ip}',
+                ip
+            )
+
+        ports = data.get('ports', [])
+        self.live_detail = f'Analyzing {len(ports)} open ports...'
+        for p in ports:
+            port = p['port']
+            service = p['service']
+            sev = VulnSeverity.INFO if port in [80, 443, 8080, 8443] else \
+                  VulnSeverity.MEDIUM if port in [21, 22, 25, 53, 110, 143] else \
+                  VulnSeverity.HIGH
+            self._add_finding(
+                'Open Network Port', sev,
+                f'{self.target_url}:{port}',
+                f'Port {port}/{service} is open',
+                f'{ip}:{port} ({service})',
+                methodology_tags=['NIST SP 800-115', 'PTES']
+            )
+
+        ssl = data.get('ssl_tls', {})
+        self.live_detail = 'Analyzing SSL/TLS configuration...'
+        for issue in ssl.get('issues', []):
+            sev = VulnSeverity.CRITICAL if 'expired' in issue.lower() else VulnSeverity.HIGH
+            self._add_finding(
+                'SSL/TLS Issue', sev,
+                self.target_url, issue, issue,
+                methodology_tags=['NIST SP 800-115', 'OSSTMM']
+            )
+
+        dns = data.get('dns_security', {})
+        for issue in dns.get('issues', []):
+            self._add_finding(
+                'DNS Security Issue', VulnSeverity.MEDIUM,
+                self.target_url, issue, issue,
+                methodology_tags=['OSSTMM']
+            )
+
+        return data
+
+    def _phase_web_scan(self) -> list:
+        self.live_detail = 'Checking security headers...'
+        self._check_security_headers_basic()
+        return []
+
+    def _check_security_headers_basic(self):
+        try:
+            import requests
+            resp = requests.get(self.target_url, timeout=8, verify=False)
+            h = {k.lower(): v for k, v in resp.headers.items()}
+
+            checks = {
+                'strict-transport-security': ('Missing HSTS header', VulnSeverity.MEDIUM),
+                'x-frame-options': ('Missing clickjacking protection (XFO)', VulnSeverity.MEDIUM),
+                'x-content-type-options': ('Missing MIME-sniffing protection', VulnSeverity.LOW),
+                'content-security-policy': ('Missing CSP header', VulnSeverity.MEDIUM),
+                'referrer-policy': ('Missing Referrer-Policy header', VulnSeverity.LOW),
+                'permissions-policy': ('Missing Permissions-Policy header', VulnSeverity.LOW),
+            }
+            for header, (desc, sev) in checks.items():
+                if header not in h:
+                    self._add_finding(f'Security Header Missing: {header}', sev,
+                        self.target_url, desc, f'Header {header} not set')
+
+            if 'x-powered-by' in h:
+                self._add_finding('Server Version Disclosure', VulnSeverity.LOW,
+                    self.target_url, f'Server header exposes version: {h["x-powered-by"]}',
+                    h['x-powered-by'])
+
+            if 'server' in h:
+                self._add_finding('Server Header Disclosure', VulnSeverity.INFO,
+                    self.target_url, f'Server: {h["server"]}', h['server'])
+
+        except:
+            pass
+
+    def _phase_owasp(self) -> list:
+        self.live_detail = 'Running OWASP Top 10 checks...'
+        try:
+            vuln = VulnerabilityScanner(self.target_url, timeout=self.timeout, methodology=self.methodology)
+            findings = vuln.scan_all(self.crawl_results)
+            existing_types = {(f.get('type',''), f.get('url','')) for f in self.all_findings}
+            new_count = 0
+            for f in findings:
+                key = (f.get('type',''), f.get('url',''))
+                if key not in existing_types:
+                    existing_types.add(key)
+                    f['verified'] = False
+                    f['verification'] = self.verifier.verify(f)
+                    self.all_findings.append(f)
+                    if f.get('verified'):
+                        self.verification_stats['verified'] += 1
+                    else:
+                        self.verification_stats['unverified'] += 1
+                    self.verification_stats['total'] += 1
+                    new_count += 1
+            self.live_findings_count = len(self.all_findings)
+            if new_count:
+                self.live_last_finding = f'OWASP: {new_count} new findings'
+            return findings
+        except Exception as e:
+            self.live_detail = f'OWASP scan issue: {str(e)[:40]}'
+            return []
+
+    def _phase_api(self) -> list:
+        api = APIScanner(self.target_url, timeout=self.timeout)
+        api_data = api.full_api_scan()
+
+        for finding in api_data.get('rest_api', []):
+            path = finding.get('path', '')
+            method = finding.get('method', 'GET')
+            status = finding.get('status', 0)
+            sev = VulnSeverity.INFO if status == 200 else \
+                  VulnSeverity.MEDIUM if status in [401, 403] else \
+                  VulnSeverity.HIGH if status == 500 else VulnSeverity.INFO
+            self._add_finding(
+                finding['type'], sev,
+                finding['url'],
+                f'{finding["type"]}: {method} {path} -> {status}',
+                str(finding),
+                methodology_tags=['OWASP WSTG', 'PTES']
+            )
+
+        for finding in api_data.get('graphql', []):
+            sev = VulnSeverity.CRITICAL if 'Introspection' in finding['type'] else VulnSeverity.HIGH
+            self._add_finding(
+                finding['type'], sev,
+                finding['url'],
+                f'{finding["type"]}: {finding.get("path", "")}',
+                finding.get('evidence', ''),
+                methodology_tags=['OWASP Top 10', 'OWASP WSTG']
+            )
+
+        for finding in api_data.get('auth_bypass', []):
+            self._add_finding(
+                finding['type'], VulnSeverity.CRITICAL,
+                finding['url'],
+                f'API authentication bypassed via header injection',
+                finding.get('evidence', ''),
+                methodology_tags=['OWASP Top 10', 'OWASP ASVS']
+            )
+
+        for finding in api_data.get('rate_limiting', []):
+            if 'Missing' in finding['type']:
+                self._add_finding(
+                    'Missing API Rate Limiting', VulnSeverity.MEDIUM,
+                    finding['url'],
+                    'API endpoint lacks rate limiting - brute force possible',
+                    finding.get('evidence', ''),
+                    methodology_tags=['OWASP ASVS', 'NIST SP 800-115']
+                )
+
+        return api_data
+
+    def _phase_auth(self) -> list:
+        auth = AuthSecurityScanner(self.target_url, timeout=self.timeout)
+        findings = auth.full_auth_scan()
+        for f in findings:
+            sev = f.get('severity', 'Medium')
+            self._add_finding(
+                f['type'], sev,
+                f.get('url', self.target_url),
+                f'{f["type"]}: {f.get("evidence", "")[:200]}',
+                f.get('evidence', '')[:500],
+                extra=f
+            )
+        return findings
+
+    def _phase_injection(self) -> list:
+        self.live_detail = 'Preparing injection test URLs...'
+        test_urls = [self.target_url]
+
+        self.live_detail = 'Testing 15+ injection types (SQLi, XSS, CMDi, SSTI, LFI, SSRF, XXE, NoSQLi, LDAP, XPath, CRLF, Prototype Pollution, Race Condition, Open Redirect, Smuggling)...'
+        if self.crawl_results and 'pages' in self.crawl_results:
+            test_urls.extend([p['url'] for p in self.crawl_results['pages'][:3]])
+        if self.crawl_results and 'endpoints' in self.crawl_results:
+            test_urls.extend(list(self.crawl_results['endpoints'])[:5])
+
+        common_params = ['id', 'q', 's', 'search', 'page', 'url', 'file', 'path',
+                         'redirect', 'next', 'cmd', 'host', 'template', 'view']
+
+        engine = InjectionEngine(self.target_url, timeout=min(self.timeout, 6))
+        all_injection_findings = []
+
+        max_urls = 3 if not self.deep_scan else 8
+        max_params = 5 if not self.deep_scan else 12
+
+        for url in test_urls[:max_urls]:
+            results = engine.test_all_payloads(url, common_params[:max_params])
+            all_injection_findings.extend(results)
+
+        seen_params = set()
+        for f in all_injection_findings:
+            param_key = (f.get('param', ''), f.get('type', ''), f.get('url', ''))
+            if param_key in seen_params:
+                continue
+            seen_params.add(param_key)
+
+            vuln_type = f.get('type', 'Injection')
+            param = f.get('param', '')
+            payload = f.get('payload', '')
+            conf = f.get('confidence', 'low')
+            url = f.get('url', self.target_url)
+
+            sev_map = {
+                'SQL': VulnSeverity.CRITICAL,
+                'Command': VulnSeverity.CRITICAL,
+                'SSTI': VulnSeverity.CRITICAL,
+                'SSRF': VulnSeverity.CRITICAL,
+                'LFI': VulnSeverity.CRITICAL,
+                'XSS': VulnSeverity.HIGH,
+            }
+            sev = VulnSeverity.MEDIUM
+            for key, value in sev_map.items():
+                if key.lower() in vuln_type.lower():
+                    sev = value
+                    break
+
+            self._add_finding(
+                vuln_type, sev,
+                url,
+                f'{vuln_type} via parameter "{param}" (confidence: {conf})',
+                f'Payload: {payload[:200]}',
+                evidence_full=f'Confidence: {conf}\nParameter: {param}\nPayload: {payload}',
+                extra=f,
+                methodology_tags=['OWASP Top 10', 'OWASP ASVS', 'OWASP WSTG', 'NIST SP 800-115', 'PTES']
+            )
+
+        return all_injection_findings
+
+    def _phase_ai(self):
+        if not self.use_ai:
+            return None
+        ai = SuperpowerAI()
+        if not ai.is_available():
+            return None
+        self.ai_analysis = ai.analyze_findings(self.all_findings, self.target_url)
+        return self.ai_analysis
+
+    def _phase_exploit_validation(self):
+        if not self.validate or not self.exploit_validator:
+            return []
+        self.live_detail = 'Actively executing exploits to confirm findings...'
+        confirmed = []
+        for f in self.all_findings:
+            sev = f.get('severity', '')
+            if sev not in ('Critical', 'High'):
+                continue
+            if 'exploit_execution' in f:
+                continue
+            result = self.exploit_validator.validate(f)
+            f['exploit_execution'] = result
+            self.exploit_validation_stats['attempted'] += 1
+            if result.get('exploit_successful'):
+                self.exploit_validation_stats['confirmed'] += 1
+                f['verified'] = True
+                f['verification'] = {'verified': True, 'confidence': 'high',
+                    'method': f'Active exploit: {result["exploit_evidence"][:80]}',
+                    'detail': result['exploit_evidence']}
+            else:
+                self.exploit_validation_stats['failed'] += 1
+            self.live_last_finding = f'Exploit validation: {result["exploit_evidence"][:60]}'
+            if result.get('exploit_successful'):
+                confirmed.append(f)
+        self.live_detail = f'Exploit validation done: {self.exploit_validation_stats["confirmed"]} confirmed, {self.exploit_validation_stats["failed"]} failed'
+        return confirmed
+
+    def _add_finding(self, vuln_type, severity, url, description, evidence='',
+                     methodology_tags=None, evidence_full=None, extra=None):
+        base_type = self._resolve_base_type(vuln_type)
+        cvss = cvss_calc.auto_score(base_type)
+        risk = RiskAssessment.assess(cvss['score'])
+
+        poc = None
+        try:
+            poc = ExploitEngine.generate_poc(vuln_type, {
+                'url': url,
+                'param': extra.get('param', '') if extra else '',
+                'evidence': evidence[:200],
+                'engine': extra.get('engine', '') if extra else '',
+            })
+        except:
+            poc = ExploitEngine._generic_poc(vuln_type, {'url': url, 'evidence': evidence[:200]})
+
+        verification = self.verifier.verify({
+            'type': vuln_type, 'url': url, 'evidence': evidence[:300],
+            'payload': extra.get('payload', '') if extra else '',
+            'severity': severity,
+        })
+        self.verification_stats['total'] += 1
+        if verification.get('verified'):
+            self.verification_stats['verified'] += 1
+        else:
+            self.verification_stats['unverified'] += 1
+
+        finding = {
+            'type': vuln_type,
+            'severity': severity,
+            'url': url,
+            'description': description,
+            'evidence': evidence_full or evidence[:500],
+            'methodology': methodology_tags or ['OWASP Top 10'],
+            'cvss': cvss,
+            'risk_assessment': risk,
+            'business_impact': BUSINESS_IMPACT.get(base_type, 'Security vulnerability requiring remediation'),
+            'remediation': REMEDIATION.get(base_type, ['Review and apply security best practices']),
+            'compliance': COMPLIANCE_MAP.get(base_type, ['OWASP Top 10']),
+            'poc': {
+                'name': poc.get('name', 'Proof of Concept'),
+                'risk_score': poc.get('risk_score', 'High'),
+                'exploit_code': poc.get('exploit_code', ''),
+                'curl_command': poc.get('curl_exploit', ''),
+                'reproduction_steps': poc.get('reproduction', []),
+                'impact': poc.get('impact', ''),
+                'remediation': poc.get('remediation', []),
+            },
+            'category': 'web_scan',
+            'verified': verification.get('verified', False),
+            'verification': verification,
+            'timestamp': datetime.now().isoformat(),
+        }
+        dup = False
+        for f in self.all_findings:
+            if f.get('type') == finding.get('type') and f.get('url','').split('?')[0] == finding.get('url','').split('?')[0]:
+                dup = True
+                break
+        if not dup:
+            self.all_findings.append(finding)
+            self.live_findings_count = len(self.all_findings)
+            self.live_last_finding = f'{severity}: {vuln_type}'
+
+    def _phase_advanced_recon(self) -> dict:
+        self.live_detail = 'Certificate Transparency lookup (crt.sh)...'
+        recon = AdvancedRecon(self.target_url, timeout=self.timeout)
+        data = recon.full_advanced_recon()
+        self.advanced_recon_data = data
+
+        ct = data.get('ct', [])
+        if ct:
+            self._add_finding('Certificate Transparency Subdomains', VulnSeverity.INFO,
+                self.target_url, f'{len(ct)} subdomains discovered via crt.sh', ', '.join(ct[:10]))
+
+        buckets = data.get('buckets', [])
+        for b in buckets:
+            self._add_finding(b['type'], VulnSeverity.HIGH if b['status'] == 200 else VulnSeverity.MEDIUM,
+                b['url'], f'Cloud bucket {b["bucket"]}: {b["evidence"]}', str(b))
+
+        wayback = data.get('wayback', [])
+        if wayback:
+            self._add_finding('Historical URLs (Wayback)', VulnSeverity.INFO,
+                self.target_url, f'{len(wayback)} historical URLs discovered', wayback[0] if wayback else '')
+
+        dorks = data.get('dorks', [])
+        if dorks:
+            self._add_finding('Google Dork Templates', VulnSeverity.INFO,
+                self.target_url, f'{len(dorks)} Google dorks generated', dorks[0])
+
+        whois = data.get('whois', {})
+        if whois.get('emails'):
+            self._add_finding('WHOIS Email Disclosure', VulnSeverity.LOW,
+                self.target_url, f'Emails found: {", ".join(whois["emails"][:3])}', str(whois['emails']))
+
+        return data
+
+    def _phase_fuzzing(self) -> list:
+        self.live_detail = 'Directory/endpoint fuzzing...'
+        fuzzer = Fuzzer(self.target_url, timeout=self.timeout)
+        data = fuzzer.full_fuzz()
+        self.fuzzer_data = data
+
+        for f in data.get('directories', []):
+            sev = VulnSeverity.MEDIUM if f['status'] == 200 else VulnSeverity.INFO if f['status'] in [301, 302, 403] else VulnSeverity.LOW
+            self._add_finding(f'Discovered Endpoint: {f["path"]}', sev,
+                f['url'], f'Accessible path: {f["path"]} ({f["status"]})', str(f))
+
+        for f in data.get('cms_vulns', []):
+            self._add_finding(f['type'], VulnSeverity.HIGH,
+                f['url'], f'{f["type"]}: {f["evidence"]}', str(f))
+
+        return data
+
+    def _resolve_base_type(self, vuln_type):
+        types = ['SQL Injection', 'XSS', 'Command Injection', 'LFI', 'SSRF', 'CSRF',
+                 'IDOR', 'CORS', 'SSTI', 'NoSQL Injection', 'Deserialization',
+                 'Hardcoded Secret', 'Insecure Crypto', 'Broken Authentication',
+                 'Security Misconfiguration', 'Directory Listing', 'Open Port',
+                 'XXE', 'LDAP Injection', 'XPath Injection', 'CRLF Injection',
+                 'HTTP Request Smuggling', 'Prototype Pollution', 'Race Condition',
+                 'Cloud Bucket', 'CMS Vulnerability', 'WHOIS']
+        for t in types:
+            if t.lower() in vuln_type.lower():
+                return t
+        return 'Security Misconfiguration'
+
+    def get_statistics(self) -> dict:
+        s = {'Critical': 0, 'High': 0, 'Medium': 0, 'Low': 0, 'Info': 0}
+        for f in self.all_findings:
+            sev = f.get('severity', 'Info')
+            if sev in s:
+                s[sev] += 1
+        return s

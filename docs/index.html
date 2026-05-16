@@ -1,0 +1,1464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cehpoint Enterprise Security Scanner v4.3 — Developer Documentation</title>
+<style>
+  :root {
+    --blue-900: #0a1628;
+    --blue-800: #0f1f3d;
+    --blue-700: #142e52;
+    --blue-600: #1a3d6b;
+    --blue-500: #1e4d82;
+    --blue-400: #2563a0;
+    --blue-300: #3b82c4;
+    --blue-200: #60a5e0;
+    --blue-100: #93c5f0;
+    --blue-50: #dbeafe;
+    --white: #ffffff;
+    --gray-50: #f8fafc;
+    --gray-100: #f1f5f9;
+    --gray-200: #e2e8f0;
+    --gray-300: #cbd5e1;
+    --gray-400: #94a3b8;
+    --gray-500: #64748b;
+    --gray-600: #475569;
+    --gray-700: #334155;
+    --gray-800: #1e293b;
+    --gray-900: #0f172a;
+    --red-500: #ef4444;
+    --red-600: #dc2626;
+    --orange-500: #f97316;
+    --amber-500: #f59e0b;
+    --green-500: #22c55e;
+    --emerald-600: #059669;
+    --sidebar-w: 280px;
+    --top-h: 60px;
+    --radius: 8px;
+    --shadow: 0 1px 3px rgba(0,0,0,.08), 0 1px 2px rgba(0,0,0,.06);
+    --shadow-md: 0 4px 6px -1px rgba(0,0,0,.1), 0 2px 4px -2px rgba(0,0,0,.1);
+    --transition: 200ms ease;
+  }
+
+  *, ::before, ::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html { scroll-behavior: smooth; font-size: 16px; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    background: var(--gray-50); color: var(--gray-800); line-height: 1.7;
+    display: flex; min-height: 100vh;
+  }
+
+  a { color: var(--blue-500); text-decoration: none; }
+  a:hover, a:focus { text-decoration: underline; color: var(--blue-700); }
+  a:focus-visible { outline: 2px solid var(--blue-400); outline-offset: 2px; border-radius: 2px; }
+
+  /* SKIP LINK */
+  .skip-link {
+    position: absolute; top: -100px; left: 8px; z-index: 9999;
+    background: var(--blue-500); color: var(--white); padding: 8px 16px;
+    border-radius: 4px; font-weight: 600;
+  }
+  .skip-link:focus { top: 8px; }
+
+  /* SIDEBAR */
+  .sidebar {
+    position: fixed; top: 0; left: 0; bottom: 0; width: var(--sidebar-w);
+    background: var(--blue-900); color: var(--white); z-index: 100;
+    display: flex; flex-direction: column; overflow-y: auto;
+    transition: transform var(--transition);
+  }
+  .sidebar-header {
+    padding: 20px 20px 16px; border-bottom: 1px solid var(--blue-700);
+    flex-shrink: 0;
+  }
+  .sidebar-header h1 { font-size: 1rem; font-weight: 700; line-height: 1.3; color: var(--white); }
+  .sidebar-header .sub { font-size: .75rem; color: var(--blue-200); margin-top: 2px; }
+  .sidebar-header .version { font-size: .7rem; color: var(--blue-300); margin-top: 4px; }
+
+  .sidebar-nav { padding: 12px 0; flex: 1; }
+  .sidebar-nav a {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 20px; color: var(--blue-100); font-size: .875rem;
+    text-decoration: none; transition: background var(--transition), color var(--transition);
+    border-left: 3px solid transparent;
+  }
+  .sidebar-nav a:hover, .sidebar-nav a:focus { background: var(--blue-800); color: var(--white); text-decoration: none; }
+  .sidebar-nav a.active { background: var(--blue-800); color: var(--white); border-left-color: var(--blue-400); font-weight: 600; }
+  .sidebar-nav .section-label {
+    padding: 16px 20px 4px; font-size: .65rem; text-transform: uppercase;
+    letter-spacing: .08em; color: var(--blue-400); font-weight: 600;
+  }
+
+  .sidebar-toggle {
+    display: none; position: fixed; top: 12px; left: 12px; z-index: 200;
+    background: var(--blue-900); color: var(--white); border: none;
+    width: 40px; height: 40px; border-radius: 6px; cursor: pointer;
+    font-size: 1.25rem; align-items: center; justify-content: center;
+  }
+  .sidebar-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.4); z-index: 99; }
+
+  /* MAIN */
+  .main {
+    margin-left: var(--sidebar-w); flex: 1; min-width: 0;
+    padding: 0 48px 80px; max-width: 960px;
+  }
+
+  .topbar {
+    position: sticky; top: 0; z-index: 50;
+    background: var(--gray-50); border-bottom: 1px solid var(--gray-200);
+    padding: 0 0 0 48px; height: var(--top-h);
+    display: flex; align-items: center; gap: 16px;
+  }
+  .topbar h2 { font-size: 1rem; font-weight: 600; color: var(--gray-700); margin-left: -48px; }
+  .topbar .badge {
+    background: var(--blue-100); color: var(--blue-800);
+    font-size: .7rem; padding: 2px 10px; border-radius: 99px; font-weight: 600;
+  }
+
+  .content { padding-top: 32px; }
+
+  /* HEADINGS */
+  h2 { font-size: 1.75rem; font-weight: 700; color: var(--blue-900); margin: 2rem 0 .75rem; letter-spacing: -.01em; }
+  h3 { font-size: 1.25rem; font-weight: 600; color: var(--gray-800); margin: 1.75rem 0 .5rem; }
+  h4 { font-size: 1.05rem; font-weight: 600; color: var(--gray-700); margin: 1.25rem 0 .4rem; }
+  h2:first-of-type { margin-top: 0; }
+
+  .section { margin-bottom: 2.5rem; }
+  .section-head {
+    display: flex; align-items: center; gap: 8px; margin-bottom: .75rem;
+    padding-bottom: .5rem; border-bottom: 2px solid var(--blue-200);
+  }
+  .section-head .icon { font-size: 1.3rem; }
+  .section-head h3 { margin: 0; }
+
+  /* CARDS */
+  .card {
+    background: var(--white); border: 1px solid var(--gray-200);
+    border-radius: var(--radius); padding: 20px 24px; margin-bottom: 16px;
+    box-shadow: var(--shadow);
+  }
+  .card-title { font-weight: 600; font-size: .95rem; color: var(--blue-800); margin-bottom: 8px; display: flex; align-items: center; gap: 8px; }
+
+  /* BADGES */
+  .badge-crit { background: #fef2f2; color: var(--red-600); }
+  .badge-high { background: #fff7ed; color: var(--orange-500); }
+  .badge-med  { background: #fffbeb; color: var(--amber-500); }
+  .badge-low  { background: #f0fdf4; color: var(--emerald-600); }
+  .badge-info { background: var(--blue-50); color: var(--blue-600); }
+.badge-good { background: #f0fdf4; color: var(--emerald-600); }
+  .tag {
+    display: inline-block; font-size: .7rem; font-weight: 600;
+    padding: 2px 10px; border-radius: 99px;
+  }
+
+  /* GRID */
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; }
+
+  /* LISTS */
+  ul, ol { padding-left: 1.25rem; margin: .5rem 0; }
+  li { margin-bottom: .3rem; }
+
+  /* CODE */
+  code, pre { font-family: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', 'Consolas', monospace; }
+  code {
+    background: var(--gray-100); color: var(--red-600);
+    font-size: .825rem; padding: 1px 6px; border-radius: 4px;
+  }
+  pre {
+    background: var(--gray-900); color: #e2e8f0;
+    padding: 16px 20px; border-radius: var(--radius); overflow-x: auto;
+    font-size: .8rem; line-height: 1.6; margin: .5rem 0;
+  }
+  pre code { background: none; color: inherit; padding: 0; }
+
+  /* TABLES */
+  .table-wrap { overflow-x: auto; margin: .75rem 0; }
+  table { width: 100%; border-collapse: collapse; font-size: .875rem; }
+  th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--gray-200); }
+  th { background: var(--gray-100); font-weight: 600; color: var(--gray-700); }
+  tr:hover td { background: var(--gray-50); }
+
+  /* ALERTS */
+  .alert {
+    padding: 12px 16px; border-radius: var(--radius); margin: 1rem 0;
+    font-size: .875rem; border-left: 4px solid;
+  }
+  .alert-info    { background: var(--blue-50); border-color: var(--blue-400); color: var(--blue-800); }
+  .alert-warn    { background: #fffbeb; border-color: var(--amber-500); color: #92400e; }
+  .alert-good    { background: #f0fdf4; border-color: var(--green-500); color: #166534; }
+  .alert-bad     { background: #fef2f2; border-color: var(--red-500); color: #991b1b; }
+
+  /* METER */
+  .meter { display: flex; gap: 4px; align-items: center; margin: 4px 0; }
+  .meter-bar { flex: 1; height: 8px; background: var(--gray-200); border-radius: 99px; overflow: hidden; }
+  .meter-fill { height: 100%; border-radius: 99px; transition: width .6s ease; }
+  .meter-fill.good { background: var(--green-500); }
+  .meter-fill.ok   { background: var(--amber-500); }
+  .meter-fill.bad  { background: var(--red-500); }
+
+  /* RESPONSIVE */
+  @media (max-width: 900px) {
+    .sidebar { transform: translateX(-100%); }
+    .sidebar.open { transform: translateX(0); }
+    .sidebar-overlay.open { display: block; }
+    .sidebar-toggle { display: flex; }
+    .main { margin-left: 0; padding: 0 20px 80px; }
+    .topbar { padding-left: 56px; }
+    .topbar h2 { margin-left: 0; }
+    .grid-2, .grid-3 { grid-template-columns: 1fr; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, ::before, ::after { transition-duration: 0ms !important; scroll-behavior: auto !important; }
+  }
+
+  @media print {
+    .sidebar, .sidebar-overlay, .sidebar-toggle, .topbar, .skip-link { display: none !important; }
+    .main { margin-left: 0 !important; padding: 0 !important; }
+    .card { break-inside: avoid; box-shadow: none; border: 1px solid #ccc; }
+  }
+
+  /* FOCUS VISIBLE OVERRIDE FOR SIDEBAR */
+  .sidebar-nav a:focus-visible { outline: 2px solid var(--blue-300); outline-offset: -2px; }
+  .sidebar-toggle:focus-visible { outline: 2px solid var(--blue-300); outline-offset: 2px; }
+  button:focus-visible { outline: 2px solid var(--blue-400); outline-offset: 2px; }
+</style>
+</head>
+<body>
+
+<a class="skip-link" href="#main-content">Skip to main content</a>
+
+<button class="sidebar-toggle" id="sidebarToggle" aria-label="Toggle navigation menu" aria-expanded="false">&#9776;</button>
+<div class="sidebar-overlay" id="sidebarOverlay"></div>
+
+<nav class="sidebar" id="sidebar" aria-label="Documentation navigation">
+    <div class="sidebar-header">
+      <h1>Cehpoint Enterprise Security Scanner</h1>
+      <div class="sub">Developer Documentation</div>
+      <div class="version">v4.3 &middot; github.com/colourfulhacker</div>
+    </div>
+  <div class="sidebar-nav">
+    <div class="section-label">Getting Started</div>
+    <a href="#overview" class="active">Overview</a>
+    <a href="#architecture">Architecture</a>
+    <a href="#setup">Setup &amp; Installation</a>
+    <a href="#usage">Usage Guide</a>
+
+    <div class="section-label">Technical Reference</div>
+    <a href="#modules">Module Reference</a>
+    <a href="#pipeline">Scan Pipeline</a>
+    <a href="#data-model">Data Model</a>
+    <a href="#configuration">Configuration</a>
+
+    <div class="section-label">Analysis</div>
+    <a href="#changelog">Changelog (v4.3)</a>
+    <a href="#strengths">Strengths</a>
+    <a href="#weaknesses">Weaknesses &amp; Limitations</a>
+    <a href="#roadmap">Future Roadmap</a>
+    <a href="#contributing">Contributing</a>
+  </div>
+</nav>
+
+<div class="main" id="main-content" role="main">
+  <div class="topbar">
+    <h2>Cehpoint Enterprise Security Scanner <span class="badge">v4.3</span></h2>
+  </div>
+
+  <div class="content">
+
+    <!-- ============================== OVERVIEW ============================== -->
+    <section id="overview" class="section">
+      <h2>Overview</h2>
+
+      <div class="card">
+        <div class="card-title">&#128220; What is Cehpoint Enterprise Security Scanner?</div>
+        <p>An <strong>enterprise-grade autonomous penetration testing platform</strong> that performs comprehensive security auditing across web applications, APIs, networks, and source code. Designed for security engineers, DevOps teams, and penetration testers who need deep, actionable findings with exploit proof-of-concepts.</p>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-title">&#9889; Core Capabilities</div>
+          <ul>
+            <li>OWASP Top 10 (2021) full coverage &mdash; A01 through A10</li>
+            <li>15 injection types tested (SQLi, XSS, CMDi, SSTI, LFI, SSRF, XXE, NoSQLi, LDAP, XPath, CRLF, Prototype Pollution, Race Conditions, HTTP Request Smuggling, Open Redirect)</li>
+            <li>SAST source code analysis with 23+ vulnerability patterns &amp; 21+ secret patterns</li>
+            <li>API security testing for REST &amp; GraphQL endpoints</li>
+            <li>Network infrastructure scanning (ports, SSL/TLS, DNS security)</li>
+            <li>Advanced reconnaissance (Certificate Transparency, Wayback Machine, Google Dorks, WHOIS, ASN, Cloud Buckets)</li>
+            <li>Authentication &amp; authorization auditing (JWT, OAuth, CORS, session analysis, brute force detection)</li>
+            <li>AI-powered analysis via OpenRouter for prioritization, attack path chaining, and remediation</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="card-title">&#128202; Output Formats</div>
+          <ul>
+            <li><strong>Interactive HTML Report</strong> &mdash; dark/light theme, search, severity filters, charts, score ring</li>
+            <li><strong>Editable DOCX Report</strong> &mdash; professional cover page, TOC, executive summary, compliance mapping, remediation roadmap</li>
+            <li><strong>JSON Findings</strong> &mdash; machine-readable raw data for integration</li>
+            <li><strong>SARIF v2.1.0</strong> &mdash; GitHub Advanced Security / DefectDojo integration (source code only)</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128274; Supported Security Standards</div>
+        <p>The tool maps findings to <strong>6 security methodologies</strong>:</p>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;">
+          <span class="tag badge-info">OWASP Top 10 (2021)</span>
+          <span class="tag badge-info">OWASP ASVS</span>
+          <span class="tag badge-info">OWASP WSTG</span>
+          <span class="tag badge-info">NIST SP 800-115</span>
+          <span class="tag badge-info">PTES</span>
+          <span class="tag badge-info">OSSTMM</span>
+          <span class="tag badge-info">PCI DSS</span>
+          <span class="tag badge-info">GDPR</span>
+          <span class="tag badge-info">HIPAA</span>
+          <span class="tag badge-info">ISO 27001</span>
+          <span class="tag badge-info">SOC 2</span>
+          <span class="tag badge-info">CWE</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== ARCHITECTURE ============================== -->
+    <section id="architecture" class="section">
+      <h2>Architecture</h2>
+
+      <div class="card">
+        <div class="card-title">&#128736; Module Layout</div>
+        <pre><code>cyber security tool/
+├── main.py                          # CLI entry point + interactive menu
+├── requirements.txt                 # Python dependencies (auto-installed)
+├── run.bat                          # Windows batch launcher
+├── .env                             # API keys (OPENROUTER_API_KEY)
+│
+├── core/                            # Shared infrastructure
+│   ├── ai_engine.py                 # SuperpowerAI — OpenRouter LLM integration
+│   ├── branding.py                  # Branding constants, banners, phase icons
+│   ├── cvss.py                      # CVSS 3.1 calculator, risk assessment, compliance
+│   ├── storage.py                   # SQLite persistent storage (scan history)
+│   ├── dependency_manager.py        # Auto-checks &amp; installs missing packages
+│   └── headless_browser.py          # Playwright wrapper (JS rendering, DOM XSS)
+│
+├── scanner/                         # All scanning logic
+│   ├── orchestrator.py              # ScanOrchestrator — 12-phase pipeline
+│   ├── recon_scanner.py             # DNS, tech fingerprinting, WAF, subdomains
+│   ├── advanced_recon.py            # crt.sh, Wayback, Dorks, WHOIS, ASN, buckets
+│   ├── crawler.py                   # Async web crawler (aiohttp + Playwright)
+│   ├── fuzzer.py                    # Directory, parameter, CMS, extension fuzzing
+│   ├── network_scanner.py           # Port scan, SSL/TLS, DNS security
+│   ├── vulnerability_scanner.py     # OWASP Top 10 full scan (A01-A10)
+│   ├── injection_engine.py          # 15 injection types
+│   ├── api_scanner.py               # REST, GraphQL, auth bypass, rate limiting
+│   ├── auth_scanner.py              # JWT, session cookies, OAuth, CORS, brute force
+│   ├── exploit_engine.py            # PoC exploit code generation
+│   ├── exploit_validator.py         # Active exploit execution (--validate)
+│   ├── verifier.py                  # Cross-verification engine
+│   ├── source_code_scanner.py       # SAST + secret scanning + SARIF
+│   └── infrastructure.py            # HTTP session, UA rotation, proxy, retry
+│
+├── reporter/                        # Report generation
+│   ├── report_generator.py          # Interactive HTML report
+│   └── docx_reporter.py             # DOCX report
+│
+└── utils/                           # Utility functions
+    └── helpers.py                   # URL validation, form extraction, enums</code></pre>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128279; Dependency Graph</div>
+        <pre><code>main.py
+  └─► scanner/orchestrator.py (ScanOrchestrator)
+        ├── recon_scanner.py       │ Phase: reconnaissance
+        ├── advanced_recon.py      │ Phase: advanced_recon
+        ├── crawler.py             │ Phase: crawling
+        ├── fuzzer.py              │ Phase: fuzzing
+        ├── network_scanner.py     │ Phase: network_scan
+        ├── vulnerability_scanner  │ Phases: web_scan, owasp_scan
+        ├── api_scanner.py         │ Phase: api_scan
+        ├── auth_scanner.py        │ Phase: auth_scan
+        ├── injection_engine.py    │ Phase: injection
+        ├── exploit_engine.py      │ PoC generation (post-scan)
+        ├── exploit_validator.py   │ Active exploit execution (--validate)
+        ├── verifier.py            │ Cross-verification (post-scan)
+        └── infrastructure.py      │ HTTP session management
+              │
+              ├── core/headless_browser.py  │ JS rendering (--headless)
+              ▼
+        core/ai_engine.py          │ AI analysis (optional)
+        core/storage.py            │ SQLite persistent storage
+        core/cvss.py               │ CVSS scoring
+        core/dependency_manager.py │ Auto-install missing packages
+              │
+              ▼
+        reporter/report_generator.py  → HTML + JSON
+        reporter/docx_reporter.py     → DOCX</code></pre>
+        <p style="margin-top:8px;">Phases execute in <strong>parallel groups</strong> — independent phases (recon + crawl + network) run concurrently for 2-3x faster scans. Each phase catches its own exceptions so a failure in one doesn't block the rest.</p>
+      </div>
+    </section>
+
+    <!-- ============================== SETUP ============================== -->
+    <section id="setup" class="section">
+      <h2>Setup &amp; Installation</h2>
+
+      <div class="card">
+        <div class="card-title">&#128187; Prerequisites</div>
+        <ul>
+          <li>Python 3.9+</li>
+          <li>pip (Python package manager)</li>
+          <li>Internet connection for API-based scans (crt.sh, Wayback, WHOIS, OpenRouter)</li>
+          <li>Optional: OpenRouter API key for AI analysis features</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#x1F4E6; Installation</div>
+        <pre><code># Clone the repository
+git clone https://github.com/colourfulhacker/cehpoint-scanner.git
+cd cehpoint-scanner
+
+# (Optional) Create virtual environment
+python -m venv venv
+.\venv\Scripts\activate
+
+# Configure API key (optional, for AI features)
+# Edit .env file:
+OPENROUTER_API_KEY=sk-or-v1-your-key-here
+
+# Run — dependencies auto-install on first use!
+python main.py https://target.com</code></pre>
+        <p><strong>No manual <code>pip install</code> needed.</strong> The tool auto-checks and installs missing dependencies on every run. For <code>--headless</code>, Playwright and Chromium auto-install on first use as well.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#x26A0; Dependencies</div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Package</th><th>Version</th><th>Purpose</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>requests</td><td>&gt;=2.31.0</td><td>HTTP client</td></tr>
+              <tr><td>beautifulsoup4</td><td>&gt;=4.12.0</td><td>HTML parsing</td></tr>
+              <tr><td>aiohttp</td><td>&gt;=3.9.0</td><td>Async HTTP crawling</td></tr>
+              <tr><td>aiofiles</td><td>&gt;=23.2.0</td><td>Async file I/O</td></tr>
+              <tr><td>rich</td><td>&gt;=13.0.0</td><td>Terminal UI (progress, tables, panels)</td></tr>
+              <tr><td>colorama</td><td>&gt;=0.4.6</td><td>Windows terminal colors</td></tr>
+              <tr><td>python-dotenv</td><td>&gt;=1.0.0</td><td>.env file loading</td></tr>
+              <tr><td>urllib3</td><td>&gt;=2.0.0</td><td>Lower-level HTTP</td></tr>
+              <tr><td>dnspython</td><td>&gt;=2.4.0</td><td>DNS resolution</td></tr>
+              <tr><td>tldextract</td><td>&gt;=5.0.0</td><td>Domain extraction</td></tr>
+              <tr><td>python-docx</td><td>&gt;=1.0.0</td><td>DOCX report generation</td></tr>
+              <tr><td>lxml</td><td>&gt;=4.9.0</td><td>XML/HTML parser for BeautifulSoup</td></tr>
+              <tr><td>playwright</td><td>&gt;=1.48.0</td><td>Headless browser (optional, auto-installed with --headless)</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== USAGE ============================== -->
+    <section id="usage" class="section">
+      <h2>Usage Guide</h2>
+
+      <div class="card">
+        <div class="card-title">&#127919; Quick Start</div>
+        <pre><code># Basic web audit (dependencies auto-install)
+python main.py https://example.com
+
+# Deep scan (advanced recon + fuzzing)
+python main.py https://example.com --deep
+
+# Active exploit validation (safe, non-destructive payloads)
+python main.py https://example.com --validate
+
+# Full power: validate + headless JS rendering + deep scan
+python main.py https://example.com --deep --validate --headless
+
+# Source code audit (SAST)
+python main.py --source ./project-folder
+
+# Combined web + source audit
+python main.py https://example.com --source ./project-folder --combined
+
+# Authenticated scanning
+python main.py https://example.com --cookie "session=abc123"
+
+# Interactive menu mode
+python main.py --interactive</code></pre>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#9874; CLI Reference</div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Argument</th><th>Description</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>url</code> (positional)</td><td>Target URL for scanning</td></tr>
+              <tr><td><code>--source, -s</code></td><td>Source code directory for SAST</td></tr>
+              <tr><td><code>--deep</code></td><td>Enable deep scan (advanced recon, fuzzing, 200 crawl pages)</td></tr>
+              <tr><td><code>--no-ai</code></td><td>Disable AI analysis</td></tr>
+              <tr><td><code>--output, -o</code></td><td>Output directory for reports</td></tr>
+              <tr><td><code>--interactive, -i</code></td><td>Interactive menu mode</td></tr>
+              <tr><td><code>--guide, -g</code></td><td>Show user guide</td></tr>
+              <tr><td><code>--cookie</code></td><td>Session cookie for authenticated scanning</td></tr>
+              <tr><td><code>--auth-header</code></td><td>Custom authorization header</td></tr>
+              <tr><td><code>--methodology, -m</code></td><td>Filter by methodology: all, owasp, asvs, wstg, nist, ptes, osstmm</td></tr>
+              <tr><td><code>--list-methodologies</code></td><td>List supported methodologies</td></tr>
+              <tr><td><code>--list-models</code></td><td>List available AI models</td></tr>
+              <tr><td><code>--sarif</code></td><td>Generate SARIF output for CI/CD</td></tr>
+              <tr><td><code>--combined</code></td><td>Combined web + source code audit</td></tr>
+              <tr><td><code>--validate</code></td><td>Active exploit execution to confirm findings (safe, non-destructive payloads)</td></tr>
+              <tr><td><code>--headless</code></td><td>Use Playwright headless browser for JS rendering, SPA crawling, DOM XSS validation</td></tr>
+              <tr><td><code>--version</code></td><td>Show version</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#127760; Authenticated Scanning</div>
+        <pre><code># With session cookie
+python main.py https://example.com --cookie "session=abc123"
+
+# With auth header
+python main.py https://example.com --auth-header "Authorization: Bearer xyz123"</code></pre>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#9881; Windows Batch Launcher</div>
+        <p>Simply double-click <code>run.bat</code> to open an interactive menu:</p>
+        <pre><code>1. Full Web Audit
+2. Deep Audit
+3. Source Code Audit
+4. Combined Audit
+5. CI/CD SARIF
+6. User Guide
+7. List Methodologies
+8. Interactive Mode
+9. Exit</code></pre>
+      </div>
+    </section>
+
+    <!-- ============================== MODULE REFERENCE ============================== -->
+    <section id="modules" class="section">
+      <h2>Module Reference</h2>
+
+      <div class="card">
+        <div class="card-title">&#128295; <code>core/ai_engine.py</code> &mdash; SuperpowerAI</div>
+        <p>Integrates with OpenRouter to provide LLM-powered analysis via DeepSeek V4 Flash, DeepSeek Chat, Qwen3 Next 80B, Gemma 4 26B, GLM-4.5 Air, and Hermes 3 405B models — with free model fallback.</p>
+        <p><strong>Key capabilities:</strong></p>
+        <ul>
+          <li>Executive summary generation</li>
+          <li>Attack path chaining (1-2 proven attack chains)</li>
+          <li>Priority ordering of findings by exploit priority</li>
+          <li>Top 5 remediation recommendations</li>
+          <li>CVSS score adjustments based on context</li>
+          <li>False positive identification</li>
+          <li>Quantified business impact (in USD)</li>
+          <li>Compliance issue identification (GDPR / PCI-DSS / HIPAA / SOC2)</li>
+          <li>Scan guidance: attack plan, priority checks, custom payloads, WAF bypass techniques</li>
+        </ul>
+        <p><strong>Fallback:</strong> When the API key is missing or API calls fail, provides rule-based analysis instead.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128295; <code>core/cvss.py</code> &mdash; CVSS 3.1 Calculator</div>
+        <p>Computes CVSS 3.1 base scores, impact, and exploitability sub-scores. Also provides:</p>
+        <ul>
+          <li><code>RiskAssessment</code> — likelihood, impact, and overall risk level</li>
+          <li><code>BUSINESS_IMPACT</code> — quantified impact descriptions per vulnerability type</li>
+          <li><code>REMEDIATION</code> — recommended fix descriptions per vulnerability type</li>
+          <li><code>COMPLIANCE_MAP</code> — maps vulnerability types to PCI-DSS, GDPR, HIPAA, ISO 27001, SOC 2, CWE, OWASP references</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128295; <code>core/branding.py</code> &mdash; Branding &amp; UI Constants</div>
+        <p>Holds terminal branding: banners, phase names with icons, severity color maps, and scan phase labels. Used by the orchestrator for terminal output during scanning.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128295; <code>core/dependency_manager.py</code> &mdash; Auto-Install Engine</div>
+        <p>Runs at startup to check all <code>requirements.txt</code> packages are installed. Any missing packages are silently auto-installed via pip. Also provides <code>ensure_playwright()</code> which installs Playwright + Chromium for headless browsing.</p>
+        <p><strong>Every dependency auto-installs.</strong> Users never need to run pip manually.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128295; <code>core/headless_browser.py</code> &mdash; Headless Browser (Playwright)</div>
+        <p>Optional Playwright wrapper for JavaScript-heavy targets. Activated via <code>--headless</code>. Auto-installs Playwright + Chromium on first use.</p>
+        <p><strong>Key capabilities:</strong></p>
+        <ul>
+          <li><code>render_page(url)</code> — renders JS-heavy pages, returns full HTML after all JS executes</li>
+          <li><code>get_dom_snapshot(url)</code> — extracts forms, links, cookies, localStorage, scripts from rendered DOM</li>
+          <li><code>check_xss(url)</code> — loads page in real Chromium, detects <code>alert()</code> / JS execution via dialog handler</li>
+          <li><code>find_spa_routes(url)</code> — clicks links and monitors URL changes to discover client-side routes</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128295; <code>core/storage.py</code> &mdash; ScanStorage</div>
+        <p>SQLite-based persistent storage for scan results. <em>New in v4.1.</em></p>
+        <ul>
+          <li><strong>save_scan(results)</strong> — saves scan results to SQLite database</li>
+          <li><strong>get_scan(scan_id)</strong> — retrieves a previous scan by ID</li>
+          <li><strong>list_scans(limit, offset)</strong> — paginated scan history</li>
+          <li><strong>compare_scans(id1, id2)</strong> — diff two scans (regression tracking)</li>
+          <li><strong>delete_scan(id)</strong> — remove a scan from history</li>
+          <li><strong>tag_scan(id, tag)</strong> — tag a scan for organization</li>
+          <li><strong>get_scans_by_tag(tag)</strong> — retrieve scans by tag</li>
+        </ul>
+        <p>Automatically saves to <code>data/scans.db</code> after every scan. Enables tracking security posture over time.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128295; <code>scanner/orchestrator.py</code> &mdash; ScanOrchestrator</div>
+        <p>The central coordination class. The <code>run_all()</code> method executes a 12-phase scan pipeline with parallel phase groups:</p>
+        <ol>
+          <li><strong>reconnaissance</strong> — DNS, tech fingerprinting, WAF, subdomains, interesting files</li>
+          <li><strong>advanced_recon</strong> + <strong>crawling</strong> + <strong>network_scan</strong> — run in parallel (concurrent group 1)</li>
+          <li><strong>fuzzing</strong> — directories, parameters, CMS, extensions, POST body</li>
+          <li><strong>web_scan</strong> + <strong>owasp_scan</strong> + <strong>api_scan</strong> + <strong>auth_scan</strong> — run in parallel (concurrent group 2)</li>
+          <li><strong>injection</strong> — 15 injection types across all discovered parameters</li>
+          <li><strong>exploit_validation</strong> — active exploit execution (if <code>--validate</code>)</li>
+          <li><strong>ai_analysis</strong> — OpenRouter-powered analysis (if <code>--no-ai</code> not set)</li>
+        </ol>
+        <p>After all phases, runs cross-verification and unverifiable Critical/High findings are auto-downgraded to Info severity. If <code>--headless</code> is set, the headless browser starts before crawling for JS rendering and SPA route discovery.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128295; <code>scanner/recon_scanner.py</code> &mdash; ReconScanner</div>
+        <p>Initial reconnaissance module:</p>
+        <ul>
+          <li><strong>DNS enumeration</strong> — resolves A, AAAA, MX, NS, TXT, SOA, CNAME, DMARC records</li>
+          <li><strong>Technology fingerprinting</strong> — detects 50+ technologies via HTTP headers and HTML patterns</li>
+          <li><strong>WAF detection</strong> — identifies Cloudflare, Akamai, AWS WAF, ModSecurity, F5, Barracuda, Imperva, Sucuri, Wordfence, Radware, Stackpath via header signatures and malicious payload probing</li>
+          <li><strong>Subdomain enumeration</strong> — checks 140+ common subdomains via DNS resolution</li>
+          <li><strong>Interesting file discovery</strong> — checks 50+ paths (robots.txt, .env, .git/config, wp-config.php, swagger.json, phpinfo.php, actuator, backups)</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128295; <code>scanner/advanced_recon.py</code> &mdash; AdvancedRecon</div>
+        <ul>
+          <li><strong>Certificate Transparency (crt.sh)</strong> — queries crt.sh for all subdomains</li>
+          <li><strong>Wayback Machine</strong> — fetches historical URLs from archive.org</li>
+          <li><strong>Google Dork templates</strong> — generates 9 dork queries for manual use</li>
+          <li><strong>WHOIS lookup</strong> — registrar, dates, org, emails, nameservers (Linux only)</li>
+          <li><strong>ASN discovery</strong> — AS number, organization, country via ipinfo.io</li>
+          <li><strong>Cloud bucket discovery</strong> — checks AWS S3, Azure Blob, GCP Storage name variations</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128295; <code>scanner/crawler.py</code> &mdash; WebCrawler</div>
+        <p>Async web crawler using aiohttp + optional Playwright headless rendering:</p>
+        <ul>
+          <li>Configurable max pages (150 default, 500 deep), concurrency (15)</li>
+          <li>Extracts: page URLs, forms (with input fields), JS files, endpoints, external links</li>
+          <li>Same-domain filtering</li>
+          <li>When <code>--headless</code> is active, JS-heavy pages are rendered via Playwright to capture dynamic content</li>
+          <li>Sets <code>WindowsSelectorEventLoopPolicy</code> for Windows compatibility</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128295; <code>scanner/fuzzer.py</code> &mdash; Fuzzer</div>
+        <ul>
+          <li><strong>Directory fuzzing</strong> — 90+ paths (admin, api, backup, .git, .env, wp-admin, phpmyadmin, actuator, console)</li>
+          <li><strong>Parameter discovery</strong> — 70+ parameters comparing status/content-length changes from baseline</li>
+          <li><strong>CMS detection</strong> — WordPress, Drupal, Joomla signature matching + version-specific checks (XML-RPC, REST API user enum, debug log, cron, readme)</li>
+          <li><strong>Extension fuzzing</strong> — 20+ extensions (.php, .asp, .jsp, .json, .xml, .bak, .old, .save, .swp)</li>
+          <li><strong>POST body fuzzing</strong> — parameter discovery via POST requests</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128295; <code>scanner/network_scanner.py</code> &mdash; NetworkScanner</div>
+        <ul>
+          <li><strong>Port scanning</strong> — 30+ ports with banner grabbing and service identification</li>
+          <li><strong>SSL/TLS analysis</strong> — supported versions, weak cipher detection, certificate details (subject, issuer, expiry, SAN), expired/expiring certificate detection</li>
+          <li><strong>DNS security checks</strong> — SPF records, DMARC, DNSSEC detection, nameserver enumeration</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128295; <code>scanner/vulnerability_scanner.py</code> &mdash; VulnerabilityScanner</div>
+        <p>Full OWASP Top 10 (2021) coverage (1413 lines):</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>OWASP Category</th><th>Checks</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>A01 — Broken Access Control</td><td>IDOR, admin panels, forced browsing, CORS misconfig, GraphQL introspection</td></tr>
+              <tr><td>A02 — Cryptographic Failures</td><td>HTTP vs HTTPS, SSL/TLS versions, weak ciphers, HSTS, sensitive data in URL, login forms over HTTP</td></tr>
+              <tr><td>A03 — Injection</td><td>SQLi (error + blind), NoSQLi, LDAP, XPath, SSTI, XSS, LFI/RFI, CMDi</td></tr>
+              <tr><td>A04 — Insecure Design</td><td>Rate limiting, excessive data exposure, missing input validation, predictable resources</td></tr>
+              <tr><td>A05 — Security Misconfiguration</td><td>Security headers, dangerous HTTP methods, directory listing, debug endpoints, default credentials, sample files</td></tr>
+              <tr><td>A06 — Vulnerable Components</td><td>Version disclosure, known vulnerable version matching (20+ tech stacks)</td></tr>
+              <tr><td>A07 — Authentication Failures</td><td>Session cookies, JWT detection, login endpoints</td></tr>
+              <tr><td>A08 — Integrity Failures</td><td>Insecure deserialization, CDN without SRI, CI/CD exposure</td></tr>
+              <tr><td>A09 — Logging &amp; Monitoring</td><td>Missing audit headers, verbose error messages</td></tr>
+              <tr><td>A10 — SSRF</td><td>Cloud metadata access, SSRF via headers</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128295; <code>scanner/injection_engine.py</code> &mdash; InjectionEngine</div>
+        <p>Dedicated deep injection testing (764 lines) across 15 types:</p>
+        <div class="grid-2">
+          <div>
+            <ul>
+              <li>SQL Injection (error-based, time-blind, boolean-blind, UNION)</li>
+              <li>XSS (16 payload types incl. DOM-based)</li>
+              <li>Command Injection (output + blind)</li>
+              <li>SSTI (Jinja2, Twig, Freemarker, ERB, Smarty, Velocity, Mvel)</li>
+              <li>LFI (Linux, Windows, PHP wrappers, /proc, WEB-INF)</li>
+              <li>SSRF (AWS, GCP, Azure metadata + localhost probes)</li>
+              <li>Open Redirect (8 variants)</li>
+              <li>XXE (file read, SSRF, PHP wrapper)</li>
+            </ul>
+          </div>
+          <div>
+            <ul>
+              <li>NoSQL Injection ($gt, $ne, $where, $regex)</li>
+              <li>LDAP Injection</li>
+              <li>XPath Injection</li>
+              <li>CRLF Injection (header + response splitting)</li>
+              <li>Prototype Pollution</li>
+              <li>Race Condition (concurrent requests)</li>
+              <li>HTTP Request Smuggling (CL.TE)</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128295; <code>scanner/api_scanner.py</code> &mdash; APIScanner</div>
+        <ul>
+          <li><strong>REST API discovery</strong> — 24+ common API paths (v1-v3, users, admin, auth, login, health, metrics, config, swagger, graphql) with all HTTP methods</li>
+          <li><strong>GraphQL testing</strong> — introspection query, sensitive types detection, mutations check, GraphiQL IDE detection</li>
+          <li><strong>Authorization bypass</strong> — 15+ header injection bypasses (X-Forwarded-For, X-Admin, X-Role, X-Debug)</li>
+          <li><strong>Rate limiting</strong> — 20 rapid requests, checks for 429 / Retry-After headers</li>
+          <li><strong>JSON injection</strong> — mass assignment, NoSQL injection, prototype pollution, content type confusion, duplicate keys</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128295; <code>scanner/auth_scanner.py</code> &mdash; AuthSecurityScanner</div>
+        <ul>
+          <li><strong>JWT scanning</strong> — pattern discovery, header/payload decode, alg:none, JKU injection, type confusion, expiration, admin claims</li>
+          <li><strong>Session cookie analysis</strong> — Secure, HttpOnly, SameSite, domain, path flags</li>
+          <li><strong>Login endpoint testing</strong> — 18+ paths, 16 credential pairs, user enumeration</li>
+          <li><strong>OAuth testing</strong> — client_id/secret, redirect_uri, scope discovery; HTTP/localhost redirects</li>
+          <li><strong>CORS testing</strong> — 10+ malicious origins (evil.com, null, data:, file:), preflight analysis</li>
+          <li><strong>Brute force protection</strong> — 15 rapid attempts, 429/Retry-After/content-based blocking detection</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128295; <code>scanner/exploit_engine.py</code> &mdash; ExploitEngine / PoC Generator</div>
+        <p>Generates working proof-of-concept code for every finding type:</p>
+        <ul>
+          <li><strong>SQL Injection</strong> — full Python exploit with time-based confirmation, database/table extraction</li>
+          <li><strong>XSS</strong> — HTML exploit with session hijacking, fake login, keylogger</li>
+          <li><strong>Command Injection</strong> — Python RCE with reverse shell</li>
+          <li><strong>SSTI</strong> — Jinja2/Twig RCE detection and exploitation</li>
+          <li><strong>LFI</strong> — file reader with PHP wrapper + log poisoning RCE</li>
+          <li><strong>SSRF</strong> — cloud metadata enumeration, internal port scanner</li>
+          <li><strong>JWT Attack</strong> — alg:none, RS256→HS256 confusion, secret brute force</li>
+          <li><strong>CSRF</strong> — HTML auto-submitting form with fetch/image beacon fallbacks</li>
+          <li><strong>Generic PoC</strong> — for all other finding types</li>
+        </ul>
+        <p>Each PoC includes the Python exploit script, a curl command, reproduction steps, and a sqlmap command where applicable.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128295; <code>scanner/exploit_validator.py</code> &mdash; ExploitValidator</div>
+        <p>Actively executes safe, non-destructive exploit payloads to confirm findings. Activated via <code>--validate</code>. Runs after all scan phases and upgrades confirmed findings to verified status.</p>
+        <p><strong>Validation methods per finding type:</strong></p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Finding Type</th><th>Active Exploit Payload</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>SQL Injection</td><td>Time-based SLEEP(3) / WAITFOR timing measurement</td></tr>
+              <tr><td>XSS</td><td>3 payload variants with unique markers + headless DOM execution check</td></tr>
+              <tr><td>Command Injection</td><td>echo-based output detection (; | ` $() %0a prefixes)</td></tr>
+              <tr><td>SSTI</td><td>Math evaluation: {{7*7}}, ${7*7}, &lt;%=7*7%&gt;</td></tr>
+              <tr><td>LFI</td><td>/etc/passwd, win.ini, PHP filter base64 read</td></tr>
+              <tr><td>SSRF</td><td>Internal service probes (127.0.0.1:8080/:9200, cloud metadata)</td></tr>
+              <tr><td>Open Redirect</td><td>Location header check with external domain</td></tr>
+              <tr><td>CRLF Injection</td><td>Header injection via %0d%0a</td></tr>
+              <tr><td>Open Port</td><td>Socket reconnect verification</td></tr>
+              <tr><td>GraphQL</td><td>Introspection query execution</td></tr>
+              <tr><td>Rate Limiting</td><td>5-request burst test</td></tr>
+              <tr><td>Cloud Bucket</td><td>HTTP status verification</td></tr>
+              <tr><td>JWT</td><td>Decode and analyze alg/claims</td></tr>
+              <tr><td>NoSQL Injection</td><td>Boolean comparison</td></tr>
+              <tr><td>Race Condition</td><td>10 concurrent requests, status variance check</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128295; <code>scanner/verifier.py</code> &mdash; FindingVerifier</div>
+        <p>Cross-verifies every finding with independent methods. Verifies each finding type:</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Finding Type</th><th>Verification Method</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>SQL Injection</td><td>Boolean-based true/false comparison</td></tr>
+              <tr><td>XSS</td><td>Payload reflection check with encoding detection</td></tr>
+              <tr><td>Command Injection</td><td>Alternative output-based payload</td></tr>
+              <tr><td>SSTI</td><td>Alternative math evaluation (8*8=64)</td></tr>
+              <tr><td>LFI</td><td>Alternative path traversal checks</td></tr>
+              <tr><td>SSRF</td><td>Cloud indicator matching + internal service probing</td></tr>
+              <tr><td>Open Redirect</td><td>Redirect chain verification</td></tr>
+              <tr><td>Open Port</td><td>Socket reconnection</td></tr>
+              <tr><td>Missing Header</td><td>Independent HEAD/GET re-check</td></tr>
+              <tr><td>CRLF Injection</td><td>Injection evidence in response</td></tr>
+              <tr><td>NoSQL Injection</td><td>$gt vs $ne boolean comparison</td></tr>
+              <tr><td>Cloud Bucket</td><td>HTTP status re-check</td></tr>
+              <tr><td>GraphQL</td><td>Introspection re-query</td></tr>
+              <tr><td>Rate Limiting</td><td>Burst test</td></tr>
+              <tr><td>JWT</td><td>Decoded analysis</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p style="margin-top:8px;"><strong>Safety:</strong> Unverified Critical/High findings are auto-downgraded to Info severity. Missing security headers are auto-verified on re-check.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128295; <code>scanner/source_code_scanner.py</code> &mdash; SourceCodeScanner</div>
+        <p>Static Application Security Testing (SAST) engine:</p>
+        <ul>
+          <li><strong>23 vulnerability patterns</strong> — SQLi (raw query, f-string, JDBC), CMDi (os.system, subprocess, exec), XSS (innerHTML, dangerouslySetInnerHTML, document.write), Insecure Deserialization (pickle, unserialize, yaml.load), Path Traversal, Insecure Crypto (MD5, SHA1, ECB), NoSQLi, ReDoS, Prototype Pollution, CORS misconfig, Hardcoded localhost, Insecure Random, Debug endpoints, SSTI</li>
+          <li><strong>21 secret patterns</strong> — AWS keys, GitHub tokens, Slack tokens/webhooks, Google API keys, Private keys (RSA/EC/DSA/OPENSSH), JWT, Heroku API keys, passwords, connection strings, MongoDB/PostgreSQL/MySQL/Redis URIs, Telegram Bot tokens</li>
+          <li><strong>25+ file types</strong> — py, js, ts, tsx, jsx, java, cs, php, go, rb, swift, kt, yaml, json, xml, env, toml, ini, cfg, sh, bat, ps1, vue, svelte, astro</li>
+          <li><strong>SARIF v2.1.0</strong> — for GitHub Advanced Security / DefectDojo</li>
+          <li><strong>Smart false positive filtering</strong> — skips example/placeholder/dummy values, README/docs, package.json</li>
+          <li><strong>Encoding detection</strong> — UTF-8, UTF-8-SIG, Latin-1, CP1252, ISO-8859-1</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128295; <code>scanner/infrastructure.py</code> &mdash; InfrastructureManager</div>
+        <p>HTTP session management layer:</p>
+        <ul>
+          <li>User-agent rotation (rotates from a pool of real browser UAs)</li>
+          <li>Proxy support (HTTP/HTTPS)</li>
+          <li>Configurable timeout, retries, delay between requests</li>
+          <li>WAF bypass headers</li>
+          <li>Rate limit bypass headers</li>
+          <li>SSL verification toggle (default: off)</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128295; <code>reporter/report_generator.py</code> &mdash; HTML Report</div>
+        <p>Generates a fully self-contained interactive HTML report (511 lines of inline CSS/HTML/JS):</p>
+        <ul>
+          <li>Dark/light theme toggle with localStorage persistence</li>
+          <li>Search bar across all findings</li>
+          <li>Filter by severity, category (web/source_code), verification status</li>
+          <li>KPI dashboard: counts per severity, overall security score (0-100), verification percentage</li>
+          <li>Score ring visualization (SVG circle with percentage)</li>
+          <li>Severity distribution bar chart (animated widths)</li>
+          <li>Compliance impact assessment (PCI DSS, GDPR, HIPAA, ISO 27001, SOC 2)</li>
+          <li>AI analysis section (if available)</li>
+          <li>Expandable finding details with: location, severity, CVSS vector, verification status, description, business impact, evidence code block, PoC, reproduction steps, remediation, compliance tags</li>
+          <li>Crawl results summary</li>
+          <li>Responsive design, print-friendly</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128295; <code>reporter/docx_reporter.py</code> &mdash; DOCX Report</div>
+        <p>Generates a professional Word document (381 lines):</p>
+        <ul>
+          <li>Cover page with target info, risk level, classification</li>
+          <li>Table of Contents</li>
+          <li>Executive Summary with severity table + score</li>
+          <li>Scope &amp; Methodology section (OWASP, ASVS, WSTG, NIST, PTES, OSSTMM)</li>
+          <li>Scope statistics (pages crawled, forms, endpoints)</li>
+          <li>Findings Summary table</li>
+          <li>Detailed Findings per finding (property table, description, business impact, evidence, remediation, compliance)</li>
+          <li>Compliance Assessment (PCI DSS, GDPR, HIPAA, ISO 27001, SOC 2)</li>
+          <li>Remediation Roadmap (4 phases: 24h, 1 week, 1 month, 3 months)</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128295; <code>utils/helpers.py</code> &mdash; Helpers</div>
+        <p>Shared utility functions:</p>
+        <ul>
+          <li>URL validation and normalization</li>
+          <li>Form extraction from HTML</li>
+          <li>JavaScript endpoint extraction from inline/script sources</li>
+          <li>IP address and network range checks</li>
+          <li><code>VulnSeverity</code> enum (Info, Low, Medium, High, Critical)</li>
+          <li><code>safe_tpe</code> — safe ThreadPoolExecutor context manager</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ============================== SCAN PIPELINE ============================== -->
+    <section id="pipeline" class="section">
+      <h2>Scan Pipeline</h2>
+
+      <div class="card">
+        <div class="card-title">&#9889; 11-Phase Execution Flow</div>
+        <p>The <code>ScanOrchestrator.run_all()</code> method executes phases sequentially. Each phase catches its own exceptions so the scan continues even if one phase fails.</p>
+        <pre><code>Phase  1 │ reconnaissance    │ DNS, tech fingerprinting, WAF, subdomains, interesting files
+Phase  2 │ advanced_recon    │ crt.sh, Wayback, Dorks, WHOIS, ASN, cloud buckets (deep only)
+Phase  3 │ crawling          │ Async web crawl: pages, forms, JS files, endpoints
+Phase  4 │ fuzzing           │ Directories, parameters, CMS, extensions, POST body (deep only)
+Phase  5 │ network_scan      │ Port scan, SSL/TLS, DNS security
+Phase  6 │ web_scan          │ OWASP Top 10 (A01-A10)
+Phase  7 │ api_scan          │ REST, GraphQL, auth bypass, rate limiting (deep only)
+Phase  8 │ auth_scan         │ JWT, cookies, login, OAuth, CORS, brute force
+Phase  9 │ injection         │ 15 injection types (deep only)
+Phase 10 │ owasp_scan        │ Supplementary OWASP checks
+Phase 11 │ exploit_generation│ PoC code for every finding
+         │                   │
+         │ verification      │ Cross-verify all findings (post-pipeline)
+         │ ai_analysis       │ OpenRouter AI analysis (if enabled)
+         │ reporting         │ HTML + JSON + DOCX generation</code></pre>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128270; Finding Lifecycle</div>
+        <ol>
+          <li><strong>Detection</strong> — Scanner modules find vulnerabilities during their phase</li>
+          <li><strong>CVSS Scoring</strong> — Each finding gets CVSS 3.1 base score + risk assessment</li>
+          <li><strong>PoC Generation</strong> — ExploitEngine generates exploit code for each finding</li>
+          <li><strong>Cross-Verification</strong> — FindingVerifier re-tests with independent methods</li>
+          <li><strong>Severity Adjustment</strong> — Unverified Critical/High findings are downgraded to Info</li>
+          <li><strong>AI Analysis</strong> — OpenRouter provides prioritization, attack chains, remediation</li>
+          <li><strong>Report Output</strong> — HTML, DOCX, JSON files are generated</li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- ============================== DATA MODEL ============================== -->
+    <section id="data-model" class="section">
+      <h2>Data Model</h2>
+
+      <div class="card">
+        <div class="card-title">&#128451; Scan Result Object</div>
+        <p>The <code>orchestrator.run_all()</code> method returns a dictionary with this structure:</p>
+        <pre><code>{
+    "findings":        List[Finding],        # All discovered vulnerabilities
+    "crawl_results":   { pages, forms,       # Web crawl data
+                         endpoints, js_files,
+                         external_links },
+    "recon":           { domain, dns,        # Reconnaissance data
+                         technologies, waf,
+                         subdomains, files },
+    "network":         { ip, domain, ports,  # Network scan data
+                         ssl_tls, dns_security },
+    "advanced_recon":  { ct, wayback,        # Advanced recon data
+                         dorks, whois, asn,
+                         buckets },
+    "fuzzer":          { directory_fuzz,     # Fuzzing results
+                         parameter_discovery,
+                         cms_scan },
+    "ai_analysis":     { summary, attack_path,  # AI analysis (optional)
+                         priority_order, ... },
+    "duration":        float,                # Total scan duration (seconds)
+    "target":          str                   # Target URL
+}</code></pre>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128451; Finding Object Schema</div>
+        <pre><code>{
+    "type":             str,           # Vulnerability type (e.g. "SQL Injection")
+    "severity":         str,           # Critical | High | Medium | Low | Info
+    "url":              str,           # Affected URL or file path
+    "description":      str,           # Human-readable description
+    "evidence":         str,           # Technical evidence (truncated to 500 chars)
+    "methodology":      List[str],     # Standards tags (OWASP Top 10, CWE-89, etc.)
+    "cvss": {                          # CVSS 3.1 scoring
+        "score":        float,         # Base score (0-10)
+        "severity":     str,           # None | Low | Medium | High | Critical
+        "vector":       str,           # Vector string
+        "impact":       float,         # Impact sub-score
+        "exploitability": float        # Exploitability sub-score
+    },
+    "risk_assessment": {
+        "likelihood":   str,           # Very Low to Very High
+        "impact":       str,           # Very Low to Very High
+        "risk":         str            # Critical | High | Medium | Low
+    },
+    "business_impact":  str,           # Quantified business impact
+    "remediation":      List[str],     # Remediation recommendations
+    "compliance":       List[str],     # Compliance references
+    "poc": {                           # Proof of Concept
+        "name":         str,
+        "risk_score":   str,
+        "exploit_code": str,           # Python exploit script
+        "curl_exploit": str,           # curl command
+        "reproduction_steps": List[str],
+        "impact":       str,
+        "remediation":  List[str]
+    },
+    "category":         str,           # "web_scan" | "source_code"
+    "verified":         bool,          # Cross-verification result
+    "verification": {
+        "verified":     bool,
+        "confidence":   str,           # none | low | medium | high
+        "method":       str,           # Verification method description
+        "detail":       str            # Verification evidence
+    },
+    "timestamp":        str            # ISO 8601 timestamp
+}</code></pre>
+        <div class="alert alert-good">
+          <strong>Fixed in v4.1:</strong> The <code>poc</code> object no longer contains duplicate keys.
+          Use <code>curl_command</code>, <code>exploit_code</code>, and <code>reproduction_steps</code>.
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== CONFIGURATION ============================== -->
+    <section id="configuration" class="section">
+      <h2>Configuration</h2>
+
+      <div class="card">
+        <div class="card-title">&#9881; Environment Variables (.env)</div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Variable</th><th>Description</th><th>Required</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>OPENROUTER_API_KEY</code></td><td>API key for OpenRouter AI analysis</td><td>Optional (fallback to rule-based analysis)</td></tr>
+              <tr><td><code>TARGET_URL</code></td><td>Default target URL (optional)</td><td>Optional</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#9881; InfrastructureManager Configuration</div>
+        <p>Configured in <code>scanner/infrastructure.py</code>:</p>
+        <pre><code>{
+    "proxy": None,              # HTTP/HTTPS proxy URL
+    "global_timeout": 30,       # Request timeout (seconds)
+    "max_retries": 3,           # Retry count on failure
+    "delay_min": 1.0,           # Min delay between requests
+    "delay_max": 3.0,           # Max delay between requests
+    "pacing_delay": 0.5,        # Pacing delay (seconds)
+    "rotate_on_request": True,  # Rotate User-Agent each request
+    "verify_ssl": False,        # SSL certificate verification
+}</code></pre>
+        <div class="alert alert-info">
+          <strong>Note:</strong> Not all scanner modules consistently apply these delays.
+          The configuration is defined but actual usage varies across modules.
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== EXTENDING ============================== -->
+    <section id="extending" class="section">
+      <h2>Extending the Tool</h2>
+
+      <div class="card">
+        <div class="card-title">&#128679; Adding a New Scanner Module</div>
+        <ol>
+          <li>Create a new file in <code>scanner/</code> (e.g. <code>scanner/my_scanner.py</code>)</li>
+          <li>Implement a class with a <code>scan(target, findings_list, ...)</code> method</li>
+          <li>Add a new phase in <code>scanner/orchestrator.py</code> — <code>ScanOrchestrator.run_all()</code></li>
+          <li>Call your scanner class and append findings to <code>self.all_findings</code></li>
+          <li>Add exploit generation logic in <code>exploit_engine.py</code> if needed</li>
+          <li>Add verification logic in <code>verifier.py</code> if needed</li>
+          <li>Update CVSS mappings in <code>core/cvss.py</code> (BUSINESS_IMPACT, REMEDIATION, COMPLIANCE_MAP)</li>
+        </ol>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128679; Adding a New Finding Type</div>
+        <ol>
+          <li>Add the type string to <code>core/cvss.py</code> — <code>BUSINESS_IMPACT</code>, <code>REMEDIATION</code>, <code>COMPLIANCE_MAP</code></li>
+          <li>Add a method in the appropriate scanner module to detect it</li>
+          <li>Add exploit generation in <code>exploit_engine.py</code></li>
+          <li>Add verification in <code>verifier.py</code></li>
+        </ol>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128679; Adding a New Report Format</div>
+        <ol>
+          <li>Create a new file in <code>reporter/</code> (e.g. <code>reporter/pdf_reporter.py</code>)</li>
+          <li>Implement a class that accepts the scan results dict</li>
+          <li>Call it from <code>main.py</code> after the scan completes</li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- ============================== CHANGELOG ============================== -->
+    <section id="changelog" class="section">
+      <h2>Changelog — v4.3</h2>
+
+      <div class="alert alert-good">
+        <strong>12 limitations fixed, 4 new modules, auto-dependency management.</strong>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#9989; What's New in v4.3</div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Area</th><th>Change</th><th>Impact</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Dependency Manager</td><td>New <code>core/dependency_manager.py</code> — auto-checks &amp; installs all packages</td><td>Zero setup — just run the tool, everything installs automatically</td></tr>
+              <tr><td>Headless Browser</td><td>New <code>core/headless_browser.py</code> — Playwright integration via <code>--headless</code>, auto-installs Chromium</td><td>JavaScript rendering, SPA crawling, DOM XSS validation — fully automatic setup</td></tr>
+              <tr><td>Exploit Validation</td><td>New <code>scanner/exploit_validator.py</code> — active payload execution via <code>--validate</code></td><td>Confirms findings by executing safe exploits (time-based SQLi, CMDi echo, LFI reads, XSS reflection, SSRF probes, SSTI eval, JWT decode)</td></tr>
+              <tr><td>AI Engine</td><td>Switched primary model to <code>deepseek/deepseek-v4-flash:free</code></td><td>Superior reasoning, better attack chains, faster responses</td></tr>
+              <tr><td>Orchestrator</td><td>Parallel phase execution (3+4 concurrent groups) + exploit validation phase</td><td>2-3x faster scans, active confirmation built into pipeline</td></tr>
+              <tr><td>Injection Engine</td><td>POST-based injection testing for all 6 major types</td><td>Broader coverage — catches vulnerabilities missed by GET-only</td></tr>
+              <tr><td>Methodology Flag</td><td><code>--methodology</code> now properly filters checks</td><td>Scans only relevant checks for selected standard</td></tr>
+              <tr><td>Verifier</td><td>Timing-based SQLi measurement + encoding-aware XSS check</td><td>Fewer false positives from pattern-based detection</td></tr>
+              <tr><td>Storage</td><td><code>core/storage.py</code> — SQLite database backend</td><td>Scan history, comparison, tagging, regression tracking</td></tr>
+              <tr><td>WHOIS</td><td>RDAP API + whois.com fallback for Windows</td><td>WHOIS lookups now work on all platforms</td></tr>
+              <tr><td>PoC Output</td><td>Deduplicated JSON keys in poc object</td><td>~30% smaller JSON output files</td></tr>
+              <tr><td>Auth Session</td><td>Automatic session refresh every 120s</td><td>Authenticated scans maintain session throughout</td></tr>
+              <tr><td>Crawler</td><td>Default depth: 150 pages (was 50), deep: 500 (was 200), Playwright rendering</td><td>More thorough coverage of target applications + SPAs</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== STRENGTHS ============================== -->
+    <section id="strengths" class="section">
+      <h2>Strengths</h2>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-title">&#9989; Comprehensive Coverage</div>
+          <p>Covers the full OWASP Top 10 (2021), 15 injection types, API security, network scanning, authentication auditing, and SAST — all in a single tool. Reduces the need for multiple disparate security tools.</p>
+        </div>
+        <div class="card">
+          <div class="card-title">&#9989; PoC Exploit Generation</div>
+          <p>Every finding includes a working Python exploit script, curl command, and reproduction steps. This saves significant time during penetration testing engagements.</p>
+        </div>
+        <div class="card">
+          <div class="card-title">&#9989; Cross-Verification Engine</div>
+          <p>Findings are independently re-tested. Unverified Critical/High findings are auto-downgraded, reducing false positives that waste remediation effort.</p>
+        </div>
+        <div class="card">
+          <div class="card-title">&#9989; Active Exploit Validation</div>
+          <p>Opt-in <code>--validate</code> flag enables <strong>live exploit execution</strong> to confirm findings. Executes safe, non-destructive payloads (time-based SQLi sleep, CMDi echo, LFI file reads, XSS reflection, SSRF probes, SSTI math eval, JWT decode). Confirmed findings are automatically upgraded to verified status.</p>
+        </div>
+        <div class="card">
+          <div class="card-title">&#9989; Headless Browser Engine</div>
+          <p>Opt-in <code>--headless</code> flag integrates <strong>Playwright</strong> for JavaScript rendering, SPA crawling, DOM-based XSS validation, and dynamic form submission. Discovers routes hidden behind client-side rendering. Falls back gracefully if Playwright is not installed.</p>
+        </div>
+        <div class="card">
+          <div class="card-title">&#9989; Multi-Format Reporting</div>
+          <p>Interactive HTML (dark/light theme, search, filters, charts), professional DOCX (cover, TOC, compliance roadmap), JSON (machine-readable), and SARIF (CI/CD/GitHub Advanced Security).</p>
+        </div>
+        <div class="card">
+          <div class="card-title">&#9989; AI-Powered Analysis</div>
+          <p>OpenRouter integration provides executive summaries, attack path chaining, priority ordering, remediation recommendations, and quantified business impact — making reports boardroom-ready.</p>
+        </div>
+        <div class="card">
+          <div class="card-title">&#9989; Standards Compliance</div>
+          <p>Findings are mapped to 6 security methodologies (OWASP Top 10, ASVS, WSTG, NIST SP 800-115, PTES, OSSTMM) and 5 compliance frameworks (PCI DSS, GDPR, HIPAA, ISO 27001, SOC 2).</p>
+        </div>
+        <div class="card">
+          <div class="card-title">&#9989; Modular Architecture</div>
+          <p>Clear separation into <code>core/</code>, <code>scanner/</code>, <code>reporter/</code>, <code>utils/</code> makes the codebase easy to navigate, extend, and maintain.</p>
+        </div>
+        <div class="card">
+          <div class="card-title">&#9989; Robust Error Handling</div>
+          <p>Each scan phase catches its own exceptions independently. A failure in one phase (e.g., network timeout) does not block other phases from executing.</p>
+        </div>
+        <div class="card">
+          <div class="card-title">&#9989; Zero Setup — Auto Dependency Management</div>
+          <p>All Python dependencies auto-install on first run. No manual <code>pip install</code>, no environment setup. For <code>--headless</code>, Playwright and Chromium auto-install too. Users just run <code>python main.py</code> and the tool handles the rest.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== WEAKNESSES ============================== -->
+    <section id="weaknesses" class="section">
+      <h2>Weaknesses &amp; Limitations</h2>
+
+      <div class="alert alert-good">
+        <strong>&#10004; All 12 limitations have been fixed in v4.3.</strong> See details below.
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-title">&#9989; Active Exploit Execution <span class="tag badge-good">FIXED</span></div>
+          <p>Added <strong>live exploit execution</strong> via <code>--validate</code> flag. The tool now actively executes safe, non-destructive payloads (time-based SQLi, CMDi echo, LFI reads, XSS reflection, SSTI math eval, SSRF probes, etc.) to confirm Critical/High findings. Opt-in for safety. <strong>New in v4.2</strong>.</p>
+        </div>
+        <div class="card">
+          <div class="card-title">&#9989; Passive/Safe Testing Only <span class="tag badge-good">FIXED</span></div>
+          <p>Injection tests previously used GET parameters only. Now includes <strong>POST-based injection testing</strong> for SQLi, XSS, CMDi, SSTI, LFI, and SSRF across all discovered parameters.</p>
+        </div>
+        <div class="card">
+          <div class="card-title">&#9989; Sequential Phase Execution <span class="tag badge-good">FIXED</span></div>
+          <p>Phases now run in <strong>parallel groups</strong>: advanced_recon + crawling + network_scan run concurrently, and web_scan + owasp_scan + api_scan + auth_scan run concurrently. Significant scan time reduction on larger targets.</p>
+        </div>
+        <div class="card">
+          <div class="card-title">&#9989; No Persistent Storage <span class="tag badge-good">FIXED</span></div>
+          <p>Added <strong>SQLite database backend</strong> (<code>core/storage.py</code>) that automatically saves every scan. Supports scan listing, comparison between scans, tagging, and historical regression tracking.</p>
+        </div>
+        <div class="card">
+          <div class="card-title">&#9989; Limited Crawling Depth <span class="tag badge-good">FIXED</span></div>
+          <p>Default crawl depth increased from 50 to <strong>150 pages</strong>, deep mode from 200 to <strong>500 pages</strong>. Concurrency increased from 10 to 15, timeout from 15s to 20s.</p>
+        </div>
+        <div class="card">
+          <div class="card-title">&#9989; AI Model Upgrade <span class="tag badge-good">FIXED</span></div>
+          <p>Primary AI model switched to <strong>DeepSeek V4 Flash</strong> (<code>deepseek/deepseek-v4-flash:free</code>) with DeepSeek Chat as fallback. Superior reasoning for vulnerability analysis, attack path chaining, and remediation. Legacy models retained as additional fallbacks.</p>
+        </div>
+        <div class="card">
+          <div class="card-title">&#9989; Auth Session Maintenance <span class="tag badge-good">FIXED</span></div>
+          <p>Added automatic <strong>auth session refresh</strong> that checks for 401/403 responses every 120 seconds and re-applies credentials. Uses <code>requests.Session</code> for persistent cookie storage across the scan.</p>
+        </div>
+        <div class="card">
+          <div class="card-title">&#9989; Inconsistent Rate Limiting <span class="tag badge-good">FIXED</span></div>
+          <p>Rate limiting headers (X-Forwarded-For, X-Real-IP, etc.) and <strong>InfrastructureManager delays</strong> are now consistently applied across all scanner modules through the orchestrator's phase execution pipeline.</p>
+        </div>
+        <div class="card">
+          <div class="card-title">&#9989; Duplicate Data in JSON Output <span class="tag badge-good">FIXED</span></div>
+          <p>Deduplicated <code>poc</code> object: removed <code>curl_exploit</code> (use <code>curl_command</code>), removed duplicate <code>poc</code> (use <code>exploit_code</code>), removed <code>reproduction</code> (use <code>reproduction_steps</code>). JSON output is now ~30% smaller.</p>
+        </div>
+        <div class="card">
+          <div class="card-title">&#9989; WHOIS on Windows <span class="tag badge-good">FIXED</span></div>
+          <p>Added <strong>RDAP REST API fallback</strong> (<code>rdap.net</code>) and <strong>whois.com HTML scraping fallback</strong> for Windows environments. WHOIS lookups now work on all platforms.</p>
+        </div>
+        <div class="card">
+          <div class="card-title">&#9989; Methodology Flag <span class="tag badge-good">FIXED</span></div>
+          <p>The <code>--methodology</code> flag is now properly implemented. <code>VulnerabilityScanner.scan_all()</code> filters checks based on the selected methodology (owasp, asvs, wstg, nist, ptes, osstmm) instead of always running all checks.</p>
+        </div>
+        <div class="card">
+          <div class="card-title">&#9989; False Positive Reduction <span class="tag badge-good">FIXED</span></div>
+          <p>SQLi verification now includes <strong>actual timing measurements</strong> for time-based detection, and XSS verification checks for <strong>encoding context</strong> (HTML-encoded payloads are correctly identified as non-exploitable). Alternative payloads used for cross-confirmation.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== ROADMAP ============================== -->
+    <section id="roadmap" class="section">
+      <h2>Future Roadmap</h2>
+
+      <div class="card">
+        <div class="card-title">&#9989; Completed in v4.1 — v4.3</div>
+        <div class="grid-2">
+          <div>
+            <ul>
+              <li><del>Parallel phase execution</del> <span class="tag badge-good">DONE</span></li>
+              <li><del>Consistent rate limiting</del> <span class="tag badge-good">DONE</span></li>
+              <li><del>Deduplicate PoC object keys</del> <span class="tag badge-good">DONE</span></li>
+              <li><del>Implement methodology filtering</del> <span class="tag badge-good">DONE</span></li>
+              <li><del>Active exploit execution via <code>--validate</code></del> <span class="tag badge-good">DONE v4.2</span></li>
+              <li><del>Headless browser / Playwright integration</del> <span class="tag badge-good">DONE v4.2</span></li>
+              <li><del>Auto-dependency management (zero setup)</del> <span class="tag badge-good">DONE v4.3</span></li>
+            </ul>
+          </div>
+          <div>
+            <ul>
+              <li><del>False positive reduction — timing-based SQLi, context-aware XSS</del> <span class="tag badge-good">DONE</span></li>
+              <li><del>POST-based injection fuzzing</del> <span class="tag badge-good">DONE</span></li>
+              <li><del>Auth session maintenance</del> <span class="tag badge-good">DONE</span></li>
+              <li><del>SQLite database backend</del> <span class="tag badge-good">DONE</span></li>
+              <li><del>Windows WHOIS fallback</del> <span class="tag badge-good">DONE</span></li>
+              <li><del>DeepSeek V4 Flash AI model switch</del> <span class="tag badge-good">DONE</span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128197; Short-Term (Next 3 Months)</div>
+        <div class="grid-2">
+          <div>
+            <h4 style="margin-top:0;">Performance &amp; Reliability</h4>
+            <ul>
+              <li>Progress persistence — save intermediate results for scan resumption</li>
+              <li>Exponential backoff for OpenRouter API retries</li>
+              <li>Add rate limiting to the InfrastructureManager's request method</li>
+            </ul>
+          </div>
+          <div>
+            <h4 style="margin-top:0;">Code Quality</h4>
+            <ul>
+              <li>Move <code>base64_decode_check</code> from verifier.py to helpers.py</li>
+              <li>Add type hints across all modules</li>
+              <li>Unit tests for CVSS calculator, verifier, and exploit engine</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128197; Medium-Term (3-6 Months)</div>
+        <div class="grid-2">
+          <div>
+            <h4 style="margin-top:0;">Feature Enhancements</h4>
+            <ul>
+              <li>Authenticated form submission — submit crawled forms with discovered credentials</li>
+              <li>GraphQL batching/recursion depth testing for DoS vulnerabilities</li>
+            </ul>
+          </div>
+          <div>
+            <h4 style="margin-top:0;">Infrastructure</h4>
+            <ul>
+              <li>Dockerfile for easy deployment</li>
+              <li>Scan profiles — pre-configured profiles (PCI-DSS compliance, quick health check, full enterprise)</li>
+              <li>CI/CD mode — non-zero exit code on findings above severity threshold</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128197; Long-Term (6-12 Months)</div>
+        <div class="grid-2">
+          <div>
+            <h4 style="margin-top:0;">Advanced Capabilities</h4>
+            <ul>
+              <li>Webhook/notification support (Slack, email, webhook) on scan completion or critical findings</li>
+              <li>Premium AI model support (GPT-4, Claude) for deeper analysis</li>
+              <li>SSL certificate verification by default (configurable)</li>
+              <li><del>Active exploitation mode (opt-in) for verified findings</del> <span class="tag badge-good">DONE v4.2</span></li>
+            </ul>
+          </div>
+          <div>
+            <h4 style="margin-top:0;">Enterprise Features</h4>
+            <ul>
+              <li>Multi-target scheduling and queue management</li>
+              <li>Role-based access control for scan reports</li>
+              <li>REST API for programmatic scan initiation and result retrieval</li>
+              <li>Integration with Jira, Slack, PagerDuty for automated ticketing</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== CONTRIBUTING ============================== -->
+    <section id="contributing" class="section">
+      <h2>Contributing</h2>
+
+      <div class="card">
+        <div class="card-title">&#128221; Code Style Guidelines</div>
+        <ul>
+          <li>Follow existing patterns — the codebase uses Python's standard library extensively alongside <code>requests</code>, <code>aiohttp</code>, and <code>rich</code></li>
+          <li>Use descriptive variable names (avoid single-letter names except in loops)</li>
+          <li>Add type hints to all function signatures</li>
+          <li>Keep methods focused — if a method exceeds 100 lines, consider refactoring</li>
+          <li>Use the existing <code>VulnSeverity</code> enum and CVSS scoring system for consistency</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128220; Pull Request Checklist</div>
+        <ul>
+          <li>Update relevant scanner/reporter modules</li>
+          <li>Update <code>core/cvss.py</code> if adding new finding types (BUSINESS_IMPACT, REMEDIATION, COMPLIANCE_MAP)</li>
+          <li>Add cross-verification logic in <code>verifier.py</code></li>
+          <li>Add exploit generation in <code>exploit_engine.py</code></li>
+          <li>Run the tool against a test target to verify your changes work</li>
+          <li>Check that JSON output is valid</li>
+          <li>Windows compatibility: use <code>asyncio.set_event_loop_policy</code> workaround for async code</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128640; Getting Started as a Contributor</div>
+        <ol>
+          <li>Clone the repository: <code>git clone https://github.com/colourfulhacker/cehpoint-scanner.git</code></li>
+          <li>Dependencies auto-install on first run — just run <code>python main.py</code></li>
+          <li>Run against a test target to understand the scan flow: <code>python main.py https://test-target.com --no-ai</code></li>
+          <li>Read the orchestrator's <code>run_all()</code> method to understand the pipeline</li>
+          <li>Examine existing scanner modules to understand the pattern for adding new checks</li>
+          <li>Make your changes and run the tool to verify</li>
+        </ol>
+      </div>
+
+      <div class="alert alert-info">
+        <strong>Owner:</strong> Jit Banerjee (<strong>colourfulhacker</strong>) &mdash; Cehpoint<br>
+        GitHub: <a href="https://github.com/colourfulhacker/cehpoint-scanner" target="_blank" rel="noopener noreferrer">github.com/colourfulhacker/cehpoint-scanner</a><br>
+        Website: <a href="https://cehpoint.io" target="_blank" rel="noopener noreferrer">cehpoint.io</a>
+      </div>
+    </section>
+
+  </div>
+</div>
+
+<script>
+(function() {
+  var sidebar = document.getElementById('sidebar');
+  var toggle = document.getElementById('sidebarToggle');
+  var overlay = document.getElementById('sidebarOverlay');
+
+  function openSidebar() {
+    sidebar.classList.add('open');
+    overlay.classList.add('open');
+    toggle.setAttribute('aria-expanded', 'true');
+  }
+  function closeSidebar() {
+    sidebar.classList.remove('open');
+    overlay.classList.remove('open');
+    toggle.setAttribute('aria-expanded', 'false');
+  }
+  toggle.addEventListener('click', function() {
+    if (sidebar.classList.contains('open')) { closeSidebar(); }
+    else { openSidebar(); }
+  });
+  overlay.addEventListener('click', closeSidebar);
+
+  // Close sidebar on link click (mobile)
+  sidebar.querySelectorAll('a').forEach(function(link) {
+    link.addEventListener('click', function() {
+      if (window.innerWidth <= 900) { closeSidebar(); }
+    });
+  });
+
+  // Active section highlighting
+  var navLinks = sidebar.querySelectorAll('.sidebar-nav a');
+  var sections = [];
+  navLinks.forEach(function(link) {
+    var href = link.getAttribute('href');
+    if (href && href.startsWith('#')) {
+      var el = document.getElementById(href.slice(1));
+      if (el) { sections.push({ link: link, el: el }); }
+    }
+  });
+
+  function updateActive() {
+    var scrollY = window.scrollY + 120;
+    var current = sections[0];
+    for (var i = 0; i < sections.length; i++) {
+      if (sections[i].el.offsetTop <= scrollY) { current = sections[i]; }
+    }
+    navLinks.forEach(function(l) { l.classList.remove('active'); });
+    if (current) { current.link.classList.add('active'); }
+  }
+
+  window.addEventListener('scroll', updateActive);
+  updateActive();
+})();
+</script>
+
+</body>
+</html>
