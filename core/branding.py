@@ -6,8 +6,8 @@ BRAND = {
     'version': '4.3',
     'tagline': 'Enterprise-Grade Autonomous Penetration Testing Platform',
     'subtag': 'OWASP Top 10 | ASVS | WSTG | NIST SP 800-115 | PTES | OSSTMM | PCI DSS | GDPR | HIPAA | SOC2',
-    'email': 'jit@cehpoint.io',
-    'website': 'https://cehpoint.io',
+    'email': 'jit@cehpoint.co.in',
+    'website': 'https://cehpoint.co.in',
     'repo': 'https://github.com/colourfulhacker/cehpoint-scanner',
 }
 
