@@ -23,11 +23,10 @@ class SuperpowerAI:
     def _discover_models(self):
         return [
             'deepseek/deepseek-v4-flash:free',
-            'deepseek/deepseek-chat:free',
-            'qwen/qwen3-next-80b-a3b-instruct:free',
-            'google/gemma-4-26b-a4b-it:free',
+            'minimax/minimax-m2.5:free',
+            'deepseek/deepseek-chat',
+            'openrouter/auto:free',
             'z-ai/glm-4.5-air:free',
-            'nousresearch/hermes-3-llama-3.1-405b:free',
             'openrouter/free',
         ]
 
