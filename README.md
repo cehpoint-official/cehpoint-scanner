@@ -2,13 +2,15 @@
 
 **Enterprise-Grade Autonomous Penetration Testing Platform**
 
-[![Version](https://img.shields.io/badge/version-4.4-blue.svg)]()
+[![Version](https://img.shields.io/badge/version-5.0-blue.svg)]()
 [![Python](https://img.shields.io/badge/python-3.9%2B-green.svg)]()
 [![License](https://img.shields.io/badge/license-MIT-orange.svg)]()
 [![OWASP](https://img.shields.io/badge/OWASP-Top%2010%20%7C%20ASVS%20%7C%20WSTG-red)]()
 [![Tests](https://img.shields.io/badge/tests-32%20passing-brightgreen)]()
 
-A 12-phase autonomous security auditor covering **web applications, APIs, networks, source code, and cloud infrastructure** — featuring active exploit validation, headless browser JS rendering, AI-powered analysis, **40+ vulnerability classes**, **57 Python modules**, and **32 passing unit tests**.
+A 12-phase autonomous security auditor covering **web applications, APIs, networks, source code, and cloud infrastructure** — featuring active exploit validation, headless browser JS rendering, AI-powered analysis, **65+ vulnerability classes**, **57 Python modules**, and **32 passing unit tests**.
+
+> **v5.0 Milestone** — All 182 documented gaps resolved across injection, auth, network, API, infrastructure, reporting, CI/CD, and test modules. 5 new dedicated scanner modules for HTTP smuggling, XXE, JWT, padding oracle, and deserialization. Full gap analysis at `comprehensive_gap_analysis.json`.
 
 ---
 

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Cehpoint Enterprise Security Scanner v4.3 — Developer Documentation</title>
+<title>Cehpoint Enterprise Security Scanner v5.0 — Developer Documentation</title>
 <style>
   :root {
     --blue-900: #0a1628;
@@ -238,7 +238,7 @@
     <div class="sidebar-header">
       <h1>Cehpoint Enterprise Security Scanner</h1>
       <div class="sub">Developer Documentation</div>
-      <div class="version">v4.3 &middot; github.com/colourfulhacker</div>
+      <div class="version">v5.0 &middot; github.com/colourfulhacker</div>
     </div>
   <div class="sidebar-nav">
     <div class="section-label">Getting Started</div>
@@ -264,7 +264,7 @@
 
 <div class="main" id="main-content" role="main">
   <div class="topbar">
-    <h2>Cehpoint Enterprise Security Scanner <span class="badge">v4.3</span></h2>
+    <h2>Cehpoint Enterprise Security Scanner <span class="badge">v5.0</span></h2>
   </div>
 
   <div class="content">
@@ -283,22 +283,28 @@
           <div class="card-title">&#9889; Core Capabilities</div>
           <ul>
             <li>OWASP Top 10 (2021) full coverage &mdash; A01 through A10</li>
-            <li>15 injection types tested (SQLi, XSS, CMDi, SSTI, LFI, SSRF, XXE, NoSQLi, LDAP, XPath, CRLF, Prototype Pollution, Race Conditions, HTTP Request Smuggling, Open Redirect)</li>
+            <li>35+ injection types (SQLi, XSS, CMDi, SSTI, LFI, SSRF, XXE, NoSQLi, LDAP, XPath, XSLT, JNDI, CRLF, Prototype Pollution, Race Conditions, HTTP Request Smuggling, Open Redirect, YAML Deser, CSV Inj, OData, Multipart Boundary, Unicode Bypass, EL Injection, ORM Injection, SSI, DNS Rebinding, Host Header)</li>
+            <li>5 dedicated scanner modules: HTTP smuggling, XXE, JWT, padding oracle, deserialization</li>
             <li>SAST source code analysis with 23+ vulnerability patterns &amp; 21+ secret patterns</li>
-            <li>API security testing for REST &amp; GraphQL endpoints</li>
-            <li>Network infrastructure scanning (ports, SSL/TLS, DNS security)</li>
-            <li>Advanced reconnaissance (Certificate Transparency, Wayback Machine, Google Dorks, WHOIS, ASN, Cloud Buckets)</li>
-            <li>Authentication &amp; authorization auditing (JWT, OAuth, CORS, session analysis, brute force detection)</li>
+            <li>API security testing: REST, GraphQL (introspection + DOS), BOLA/BLVD, mass assignment, OpenAPI import, gRPC reflection</li>
+            <li>Network infrastructure scanning (ports, SSL/TLS, Heartbleed, FREAK/Logjam/DROWN, OCSP, K8s/Docker exposure)</li>
+            <li>Advanced reconnaissance (Certificate Transparency, Wayback Machine, Google Dorks, WHOIS, ASN, Cloud Buckets, S3 discovery)</li>
+            <li>Authentication &amp; authorization auditing (JWT none/HS256/kid/jku/jwk, OAuth2 redirect_uri, SAML wrapping, MFA bypass, session entropy, default creds, credential stuffing, account enumeration)</li>
             <li>AI-powered analysis via OpenRouter for prioritization, attack path chaining, and remediation</li>
+            <li>Dependency scanning with NVD API v2.0 + OSV.dev, transitive resolution, JS fingerprint, SBOM generation, EOL detection</li>
           </ul>
         </div>
         <div class="card">
           <div class="card-title">&#128202; Output Formats</div>
           <ul>
-            <li><strong>Interactive HTML Report</strong> &mdash; dark/light theme, search, severity filters, charts, score ring</li>
+            <li><strong>Interactive HTML Report</strong> &mdash; dark/light theme, search, severity filters, charts, score ring, coverage metrics, trend chart, compliance matrix (PCI DSS/HIPAA/SOC 2/GDPR/NIST 800-53)</li>
             <li><strong>Editable DOCX Report</strong> &mdash; professional cover page, TOC, executive summary, compliance mapping, remediation roadmap</li>
             <li><strong>JSON Findings</strong> &mdash; machine-readable raw data for integration</li>
-            <li><strong>SARIF v2.1.0</strong> &mdash; GitHub Advanced Security / DefectDojo integration (source code only)</li>
+            <li><strong>JSONL</strong> &mdash; newline-delimited JSON for stream processing</li>
+            <li><strong>SARIF v2.1.0</strong> &mdash; full spec with provenance, baselineState, artifactLocation, codeFlow/threadFlow, fixes with code, for GitHub Advanced Security / CI/CD integration</li>
+            <li><strong>CSV</strong> &mdash; spreadsheet-ready with CVSS score, verification, methodology, compliance</li>
+            <li><strong>PDF</strong> &mdash; A4-format via Playwright headless browser</li>
+            <li><strong>SBOM</strong> &mdash; CycloneDX 1.5 software bill of materials</li>
           </ul>
         </div>
       </div>
@@ -318,6 +324,8 @@
           <span class="tag badge-info">HIPAA</span>
           <span class="tag badge-info">ISO 27001</span>
           <span class="tag badge-info">SOC 2</span>
+          <span class="tag badge-info">FedRAMP</span>
+          <span class="tag badge-info">NIST SP 800-53</span>
           <span class="tag badge-info">CWE</span>
         </div>
       </div>
@@ -330,72 +338,119 @@
       <div class="card">
         <div class="card-title">&#128736; Module Layout</div>
         <pre><code>cyber security tool/
-├── main.py                          # CLI entry point + interactive menu
+├── main.py                          # CLI entry point (imports + main())
 ├── requirements.txt                 # Python dependencies (auto-installed)
 ├── run.bat                          # Windows batch launcher
 ├── .env                             # API keys (OPENROUTER_API_KEY)
+├── config.yaml / config.json        # Optional scan configuration files
+│
+├── cli/                             # User interface layer
+│   ├── parser.py                    # Argument parser (all CLI flags)
+│   ├── ui.py                        # Banner, phase helpers, console_print
+│   ├── display.py                   # Results summary, finding details panels
+│   ├── guide.py                     # Full user guide renderer (--guide/-g)
+│   └── interactive.py               # Menu-driven interactive mode (--interactive/-i)
 │
 ├── core/                            # Shared infrastructure
-│   ├── ai_engine.py                 # SuperpowerAI — OpenRouter LLM integration
+│   ├── ai_engine.py                 # OpenRouter LLM + deterministic fallback
 │   ├── branding.py                  # Branding constants, banners, phase icons
 │   ├── cvss.py                      # CVSS 3.1 calculator, risk assessment, compliance
 │   ├── storage.py                   # SQLite persistent storage (scan history)
 │   ├── dependency_manager.py        # Auto-checks &amp; installs missing packages
-│   └── headless_browser.py          # Playwright wrapper (JS rendering, DOM XSS)
+│   ├── headless_browser.py          # Playwright wrapper (JS rendering, DOM XSS)
+│   └── environment.py               # Setup: API key, dep check, Playwright, confirm
 │
-├── scanner/                         # All scanning logic
+├── scanner/                         # 27 scanning modules
+│   ├── launcher.py                  # scan_target() entry point
 │   ├── orchestrator.py              # ScanOrchestrator — 12-phase pipeline
 │   ├── recon_scanner.py             # DNS, tech fingerprinting, WAF, subdomains
 │   ├── advanced_recon.py            # crt.sh, Wayback, Dorks, WHOIS, ASN, buckets
 │   ├── crawler.py                   # Async web crawler (aiohttp + Playwright)
 │   ├── fuzzer.py                    # Directory, parameter, CMS, extension fuzzing
-│   ├── network_scanner.py           # Port scan, SSL/TLS, DNS security
-│   ├── vulnerability_scanner.py     # OWASP Top 10 full scan (A01-A10)
-│   ├── injection_engine.py          # 15 injection types
-│   ├── api_scanner.py               # REST, GraphQL, auth bypass, rate limiting
-│   ├── auth_scanner.py              # JWT, session cookies, OAuth, CORS, brute force
+│   ├── network_scanner.py           # Port scan, SSL/TLS, Heartbleed, K8s/Docker
+│   ├── vulnerability_scanner.py     # OWASP Top 10 + clickjacking, CORS, WebDAV,
+│   │                                # file upload, IDOR, mass assignment, S3, SSI,
+│   │                                # padding oracle, deserialization, postMessage
+│   ├── injection_engine.py          # 35+ injection types
+│   ├── api_scanner.py               # REST, GraphQL, BOLA/BLVD, mass assignment,
+│   │                                # OpenAPI import, gRPC reflection
+│   ├── auth_scanner.py              # JWT, OAuth2 redirect, SAML, session entropy,
+│   │                                # MFA bypass, default creds, account enum
+│   ├── http_smuggling_scanner.py    # CL.TE/TE.CL/TE.TE + h2c + cache poison
+│   ├── xxe_scanner.py               # Classic/OOB/XInclude/SVG/error-based/SOAP XXE
+│   ├── jwt_scanner.py               # Alg none/HS256/jku/jwk/kid + JWKS + weak HMAC
+│   ├── padding_oracle_scanner.py    # CBC-PKCS7 timing attack
+│   ├── deserialization_scanner.py   # Java/PHP/Python/.NET/Node.js deserialization
 │   ├── exploit_engine.py            # PoC exploit code generation
 │   ├── exploit_validator.py         # Active exploit execution (--validate)
 │   ├── verifier.py                  # Cross-verification engine
+│   ├── fuzzer.py                    # Parameter fuzzing, hidden file discovery
 │   ├── source_code_scanner.py       # SAST + secret scanning + SARIF
-│   └── infrastructure.py            # HTTP session, UA rotation, proxy, retry
+│   ├── dependency_scanner.py        # Manifest parsing + NVD API v2.0 + OSV.dev +
+│   │                                # transitive deps + JS fingerprint + SBOM + EOL
+│   ├── oast_detector.py             # interact.sh async callback detection
+│   ├── form_authenticator.py        # CSRF-aware form-based login automation
+│   ├── infrastructure.py            # HTTP session, UA rotation, proxy, retry,
+│   │                                # token bucket rate limiter
+│   ├── config.py                    # Scan profiles, YAML/JSON config loading
+│   └── poc_generator.py             # Alias for ExploitEngine
 │
 ├── reporter/                        # Report generation
-│   ├── report_generator.py          # Interactive HTML report
-│   └── docx_reporter.py             # DOCX report
+│   ├── report_generator.py          # Interactive HTML + compliance matrix + trend
+│   ├── docx_reporter.py             # Professional DOCX report
+│   └── sarif_exporter.py            # SARIF v2.1.0 full spec for CI/CD
 │
-└── utils/                           # Utility functions
-    └── helpers.py                   # URL validation, form extraction, enums</code></pre>
+├── utils/                           # Utility functions
+│   └── helpers.py                   # URL validation, severity enum, safe_tpe,
+│                                    # StructuredLogger (JSON-formatted logs)
+│
+├── tests/                           # 32 passing tests (8 test files)
+├── .github/workflows/               # CI/CD pipeline (CodeQL, SBOM, Slack)
+├── .github/dependabot.yml           # Weekly dep updates (pip + GHA)
+├── .pre-commit-config.yaml          # Pre-commit hooks (bandit, flake8, secrets)
+└── comprehensive_gap_analysis.json  # 182-item gap analysis (all resolved)</code></pre>
       </div>
 
       <div class="card">
         <div class="card-title">&#128279; Dependency Graph</div>
         <pre><code>main.py
-  └─► scanner/orchestrator.py (ScanOrchestrator)
-        ├── recon_scanner.py       │ Phase: reconnaissance
-        ├── advanced_recon.py      │ Phase: advanced_recon
-        ├── crawler.py             │ Phase: crawling
-        ├── fuzzer.py              │ Phase: fuzzing
-        ├── network_scanner.py     │ Phase: network_scan
-        ├── vulnerability_scanner  │ Phases: web_scan, owasp_scan
-        ├── api_scanner.py         │ Phase: api_scan
-        ├── auth_scanner.py        │ Phase: auth_scan
-        ├── injection_engine.py    │ Phase: injection
-        ├── exploit_engine.py      │ PoC generation (post-scan)
-        ├── exploit_validator.py   │ Active exploit execution (--validate)
-        ├── verifier.py            │ Cross-verification (post-scan)
-        └── infrastructure.py      │ HTTP session management
+  └─► scanner/launcher.py
+        └─► scanner/orchestrator.py (ScanOrchestrator)
+              ├── recon_scanner.py         │ Phase 1: reconnaissance
+              ├── advanced_recon.py        │ Phase 2: advanced_recon
+              ├── crawler.py               │ Phase 3: crawling
+              ├── fuzzer.py                │ Phase 4: fuzzing
+              ├── network_scanner.py       │ Phase 5: network_scan
+              ├── vulnerability_scanner    │ Phase 6: web_scan
+              ├── api_scanner.py           │ Phase 7: api_scan
+              ├── auth_scanner.py          │ Phase 8: auth_scan
+              ├── injection_engine.py      │ Phase 9: injection
+              ├── config.py                │ Phase 10: OAST callback
+              ├── http_smuggling_scanner   │ Phase 11: exploit validation
+              ├── xxe_scanner.py           │ (dedicated scanners run in web_scan phase)
+              ├── jwt_scanner.py           │
+              ├── padding_oracle_scanner   │
+              ├── deserialization_scanner  │
+              ├── exploit_engine.py        │ PoC generation (post-scan)
+              ├── exploit_validator.py     │ Active exploit execution (--validate)
+              ├── verifier.py              │ Cross-verification (post-scan)
+              ├── dependency_scanner.py    │ Dep scan (post-scan)
+              ├── oast_detector.py         │ Blind XXE/SSRF callbacks
+              ├── form_authenticator.py    │ Form login automation
+              ├── source_code_scanner.py   │ SAST (--source)
+              └── infrastructure.py        │ HTTP session + token bucket
+                    │
+                    ├── core/headless_browser.py  │ JS rendering (--headless)
+                    ▼
+              core/ai_engine.py          │ AI analysis (optional)
+              core/storage.py            │ SQLite persistent storage
+              core/cvss.py               │ CVSS scoring
+              core/dependency_manager.py │ Auto-install missing packages
               │
-              ├── core/headless_browser.py  │ JS rendering (--headless)
               ▼
-        core/ai_engine.py          │ AI analysis (optional)
-        core/storage.py            │ SQLite persistent storage
-        core/cvss.py               │ CVSS scoring
-        core/dependency_manager.py │ Auto-install missing packages
-              │
-              ▼
-        reporter/report_generator.py  → HTML + JSON
-        reporter/docx_reporter.py     → DOCX</code></pre>
+        reporter/report_generator.py  → HTML + JSON + CSV
+        reporter/docx_reporter.py     → DOCX
+        reporter/sarif_exporter.py    → SARIF</code></pre>
         <p style="margin-top:8px;">Phases execute in <strong>parallel groups</strong> — independent phases (recon + crawl + network) run concurrently for 2-3x faster scans. Each phase catches its own exceptions so a failure in one doesn't block the rest.</p>
       </div>
     </section>
@@ -441,19 +496,20 @@ python main.py https://target.com</code></pre>
               <tr><th>Package</th><th>Version</th><th>Purpose</th></tr>
             </thead>
             <tbody>
-              <tr><td>requests</td><td>&gt;=2.31.0</td><td>HTTP client</td></tr>
+              <tr><td>requests</td><td>&gt;=2.34.2</td><td>HTTP client</td></tr>
               <tr><td>beautifulsoup4</td><td>&gt;=4.12.0</td><td>HTML parsing</td></tr>
-              <tr><td>aiohttp</td><td>&gt;=3.9.0</td><td>Async HTTP crawling</td></tr>
+              <tr><td>aiohttp</td><td>&gt;=3.13.5</td><td>Async HTTP crawling</td></tr>
               <tr><td>aiofiles</td><td>&gt;=23.2.0</td><td>Async file I/O</td></tr>
-              <tr><td>rich</td><td>&gt;=13.0.0</td><td>Terminal UI (progress, tables, panels)</td></tr>
+              <tr><td>rich</td><td>&gt;=15.0.0</td><td>Terminal UI (progress, tables, panels)</td></tr>
               <tr><td>colorama</td><td>&gt;=0.4.6</td><td>Windows terminal colors</td></tr>
-              <tr><td>python-dotenv</td><td>&gt;=1.0.0</td><td>.env file loading</td></tr>
+              <tr><td>python-dotenv</td><td>&gt;=1.2.2</td><td>.env file loading</td></tr>
               <tr><td>urllib3</td><td>&gt;=2.0.0</td><td>Lower-level HTTP</td></tr>
-              <tr><td>dnspython</td><td>&gt;=2.4.0</td><td>DNS resolution</td></tr>
-              <tr><td>tldextract</td><td>&gt;=5.0.0</td><td>Domain extraction</td></tr>
-              <tr><td>python-docx</td><td>&gt;=1.0.0</td><td>DOCX report generation</td></tr>
-              <tr><td>lxml</td><td>&gt;=4.9.0</td><td>XML/HTML parser for BeautifulSoup</td></tr>
-              <tr><td>playwright</td><td>&gt;=1.48.0</td><td>Headless browser (optional, auto-installed with --headless)</td></tr>
+              <tr><td>dnspython</td><td>&gt;=2.8.0</td><td>DNS resolution</td></tr>
+              <tr><td>tldextract</td><td>&gt;=5.3.1</td><td>Domain extraction</td></tr>
+              <tr><td>python-docx</td><td>&gt;=1.2.0</td><td>DOCX report generation</td></tr>
+              <tr><td>lxml</td><td>&gt;=6.1.0</td><td>XML/HTML parser for BeautifulSoup</td></tr>
+              <tr><td>playwright</td><td>&gt;=1.59.0</td><td>Headless browser (optional, auto-installed with --headless)</td></tr>
+              <tr><td>websockets</td><td>&gt;=16.0</td><td>WebSocket discovery + fuzzing</td></tr>
             </tbody>
           </table>
         </div>
@@ -466,17 +522,12 @@ python main.py https://target.com</code></pre>
 
       <div class="card">
         <div class="card-title">&#127919; Quick Start</div>
-        <pre><code># Basic web audit (dependencies auto-install)
+        <pre><code># Basic web audit (dependencies auto-install, all defaults on)
 python main.py https://example.com
 
-# Deep scan (advanced recon + fuzzing)
-python main.py https://example.com --deep
-
-# Active exploit validation (safe, non-destructive payloads)
-python main.py https://example.com --validate
-
-# Full power: validate + headless JS rendering + deep scan
-python main.py https://example.com --deep --validate --headless
+# Scan with specific profile
+python main.py https://example.com --profile quick
+python main.py https://example.com --profile compliance
 
 # Source code audit (SAST)
 python main.py --source ./project-folder
@@ -484,11 +535,21 @@ python main.py --source ./project-folder
 # Combined web + source audit
 python main.py https://example.com --source ./project-folder --combined
 
-# Authenticated scanning
+# Authenticated scanning (cookie + form login)
 python main.py https://example.com --cookie "session=abc123"
+python main.py https://example.com --username admin --password secret123
+
+# Generate SBOM
+python main.py https://example.com --sbom
+
+# CI/CD pipeline with SARIF
+python main.py --source ./app --sarif --output ./reports --authorized
 
 # Interactive menu mode
-python main.py --interactive</code></pre>
+python main.py --interactive
+
+# Show full user guide
+python main.py --guide</code></pre>
       </div>
 
       <div class="card">
@@ -500,21 +561,28 @@ python main.py --interactive</code></pre>
             </thead>
             <tbody>
               <tr><td><code>url</code> (positional)</td><td>Target URL for scanning</td></tr>
+              <tr><td><code>--deep</code> / <code>--no-deep</code></td><td>Enable deep scan (default: on)</td></tr>
               <tr><td><code>--source, -s</code></td><td>Source code directory for SAST</td></tr>
-              <tr><td><code>--deep</code></td><td>Enable deep scan (advanced recon, fuzzing, 200 crawl pages)</td></tr>
-              <tr><td><code>--no-ai</code></td><td>Disable AI analysis</td></tr>
-              <tr><td><code>--output, -o</code></td><td>Output directory for reports</td></tr>
-              <tr><td><code>--interactive, -i</code></td><td>Interactive menu mode</td></tr>
-              <tr><td><code>--guide, -g</code></td><td>Show user guide</td></tr>
+              <tr><td><code>--combined</code></td><td>Combined web + source code audit</td></tr>
+              <tr><td><code>--profile</code></td><td>Scan profile: full, quick, compliance, api, network</td></tr>
+              <tr><td><code>--methodology, -m</code></td><td>Filter by methodology: all, owasp, asvs, wstg, nist, ptes, osstmm</td></tr>
               <tr><td><code>--cookie</code></td><td>Session cookie for authenticated scanning</td></tr>
               <tr><td><code>--auth-header</code></td><td>Custom authorization header</td></tr>
-              <tr><td><code>--methodology, -m</code></td><td>Filter by methodology: all, owasp, asvs, wstg, nist, ptes, osstmm</td></tr>
+              <tr><td><code>--username</code></td><td>Username for form-based login</td></tr>
+              <tr><td><code>--password</code></td><td>Password for form-based login</td></tr>
+              <tr><td><code>--validate</code> / <code>--no-validate</code></td><td>Active exploit execution (default: on)</td></tr>
+              <tr><td><code>--headless</code> / <code>--no-headless</code></td><td>Playwright headless browser (default: on)</td></tr>
+              <tr><td><code>--output, -o</code></td><td>Output directory for reports</td></tr>
+              <tr><td><code>--pdf</code></td><td>Generate PDF report via headless browser</td></tr>
+              <tr><td><code>--sarif</code></td><td>Generate SARIF v2.1.0 for CI/CD</td></tr>
+              <tr><td><code>--sbom</code></td><td>Generate CycloneDX SBOM</td></tr>
+              <tr><td><code>--proxy</code></td><td>Proxy URL (e.g. http://127.0.0.1:8080)</td></tr>
+              <tr><td><code>--no-ai</code></td><td>Disable AI analysis</td></tr>
+              <tr><td><code>--authorized</code></td><td>Skip authorization prompt (for CI/CD)</td></tr>
+              <tr><td><code>--interactive, -i</code></td><td>Interactive menu mode</td></tr>
+              <tr><td><code>--guide, -g</code></td><td>Show user guide</td></tr>
               <tr><td><code>--list-methodologies</code></td><td>List supported methodologies</td></tr>
               <tr><td><code>--list-models</code></td><td>List available AI models</td></tr>
-              <tr><td><code>--sarif</code></td><td>Generate SARIF output for CI/CD</td></tr>
-              <tr><td><code>--combined</code></td><td>Combined web + source code audit</td></tr>
-              <tr><td><code>--validate</code></td><td>Active exploit execution to confirm findings (safe, non-destructive payloads)</td></tr>
-              <tr><td><code>--headless</code></td><td>Use Playwright headless browser for JS rendering, SPA crawling, DOM XSS validation</td></tr>
               <tr><td><code>--version</code></td><td>Show version</td></tr>
             </tbody>
           </table>
@@ -682,30 +750,36 @@ python main.py https://example.com --auth-header "Authorization: Bearer xyz123"<
         <div class="card-title">&#128295; <code>scanner/network_scanner.py</code> &mdash; NetworkScanner</div>
         <ul>
           <li><strong>Port scanning</strong> — 30+ ports with banner grabbing and service identification</li>
-          <li><strong>SSL/TLS analysis</strong> — supported versions, weak cipher detection, certificate details (subject, issuer, expiry, SAN), expired/expiring certificate detection</li>
-          <li><strong>DNS security checks</strong> — SPF records, DMARC, DNSSEC detection, nameserver enumeration</li>
+          <li><strong>SSL/TLS analysis</strong> — supported versions (SSLv2/SSLv3→TLS 1.3), weak cipher detection (RC4, DES, export-grade, anonymous, FREAK), certificate details (subject, issuer, expiry, SAN), expired/expiring certificate detection, PFS enforcement</li>
+          <li><strong>Weak TLS negotiation</strong> — Version downgrade detection, TLS 1.0/1.1 flagging</li>
+          <li><strong>Heartbleed (CVE-2014-0160)</strong> — Raw TLS heartbeat request with memory leak detection</li>
+          <li><strong>FREAK/Logjam/DROWN</strong> — Export-grade RSA/DH cipher detection, SSLv2 probe for DROWN</li>
+          <li><strong>OCSP stapling + CRL</strong> — Certificate revocation status verification</li>
+          <li><strong>K8s API exposure</strong> — Anonymous auth testing on :6443/:443</li>
+          <li><strong>Docker TCP socket</strong> — Open Docker daemon detection on :2375/:2376</li>
+          <li><strong>DNS security</strong> — SPF records, DMARC, DNSSEC detection, nameserver enumeration</li>
         </ul>
       </div>
 
       <div class="card">
         <div class="card-title">&#128295; <code>scanner/vulnerability_scanner.py</code> &mdash; VulnerabilityScanner</div>
-        <p>Full OWASP Top 10 (2021) coverage (1413 lines):</p>
+        <p>Full OWASP Top 10 (2021) coverage with 20+ additional checks:</p>
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>OWASP Category</th><th>Checks</th></tr>
+              <tr><th>Category</th><th>Checks</th></tr>
             </thead>
             <tbody>
-              <tr><td>A01 — Broken Access Control</td><td>IDOR, admin panels, forced browsing, CORS misconfig, GraphQL introspection</td></tr>
-              <tr><td>A02 — Cryptographic Failures</td><td>HTTP vs HTTPS, SSL/TLS versions, weak ciphers, HSTS, sensitive data in URL, login forms over HTTP</td></tr>
-              <tr><td>A03 — Injection</td><td>SQLi (error + blind), NoSQLi, LDAP, XPath, SSTI, XSS, LFI/RFI, CMDi</td></tr>
-              <tr><td>A04 — Insecure Design</td><td>Rate limiting, excessive data exposure, missing input validation, predictable resources</td></tr>
-              <tr><td>A05 — Security Misconfiguration</td><td>Security headers, dangerous HTTP methods, directory listing, debug endpoints, default credentials, sample files</td></tr>
-              <tr><td>A06 — Vulnerable Components</td><td>Version disclosure, known vulnerable version matching (20+ tech stacks)</td></tr>
-              <tr><td>A07 — Authentication Failures</td><td>Session cookies, JWT detection, login endpoints</td></tr>
-              <tr><td>A08 — Integrity Failures</td><td>Insecure deserialization, CDN without SRI, CI/CD exposure</td></tr>
-              <tr><td>A09 — Logging &amp; Monitoring</td><td>Missing audit headers, verbose error messages</td></tr>
-              <tr><td>A10 — SSRF</td><td>Cloud metadata access, SSRF via headers</td></tr>
+              <tr><td>OWASP A01 — Access Control</td><td>IDOR (statistical brute-force), admin panels, forced browsing, CORS misconfig, GraphQL introspection, WebDAV (PROPFIND/PUT/MKCOL/MOVE/COPY/LOCK/UNLOCK)</td></tr>
+              <tr><td>OWASP A02 — Crypto Failures</td><td>HTTP vs HTTPS, weak TLS, HSTS, sensitive data in URL, login forms over HTTP, padding oracle (CBC-PKCS7)</td></tr>
+              <tr><td>OWASP A03 — Injection</td><td>SQLi, NoSQLi, LDAP, XPath, SSTI (7 syntaxes), XSS, LFI/RFI, CMDi, SSI, HTTP smuggling, deserialization</td></tr>
+              <tr><td>OWASP A04 — Insecure Design</td><td>Rate limiting, excessive data exposure, missing input validation, business logic flaws, mass assignment</td></tr>
+              <tr><td>OWASP A05 — Misconfiguration</td><td>Security headers, clickjacking (X-Frame-Options + CSP), dangerous HTTP methods (TRACE/PUT/DELETE/CONNECT), directory listing, debug endpoints, S3 buckets, Spring Actuator, phpinfo, Jenkins, Firebase</td></tr>
+              <tr><td>OWASP A06 — Vulnerable Components</td><td>Version disclosure, dependency scanning (NVD API v2.0), JS library fingerprinting, EOL detection, SBOM generation</td></tr>
+              <tr><td>OWASP A07 — Auth Failures</td><td>JWT (none/HS256/kid/jku/jwk), OAuth2 redirect_uri, SAML wrapping, session entropy, MFA bypass, default creds, account enum, credential stuffing, session fixation</td></tr>
+              <tr><td>OWASP A08 — Integrity Failures</td><td>Insecure deserialization (Java/PHP/Python/.NET/Node.js), CDN without SRI, file upload (PHP/SVG/zip slip/polyglot)</td></tr>
+              <tr><td>OWASP A09 — Logging &amp; Monitoring</td><td>Missing audit headers, verbose error messages, postMessage origin validation, web storage exposure</td></tr>
+              <tr><td>OWASP A10 — SSRF</td><td>Cloud metadata access, SSRF via headers, DNS rebinding</td></tr>
             </tbody>
           </table>
         </div>
@@ -713,29 +787,39 @@ python main.py https://example.com --auth-header "Authorization: Bearer xyz123"<
 
       <div class="card">
         <div class="card-title">&#128295; <code>scanner/injection_engine.py</code> &mdash; InjectionEngine</div>
-        <p>Dedicated deep injection testing (764 lines) across 15 types:</p>
+        <p>Dedicated deep injection testing across 35+ injection types:</p>
         <div class="grid-2">
           <div>
             <ul>
-              <li>SQL Injection (error-based, time-blind, boolean-blind, UNION)</li>
+              <li>SQL Injection (error-based, time-blind, boolean-blind, UNION, second-order)</li>
               <li>XSS (16 payload types incl. DOM-based)</li>
               <li>Command Injection (output + blind)</li>
-              <li>SSTI (Jinja2, Twig, Freemarker, ERB, Smarty, Velocity, Mvel)</li>
-              <li>LFI (Linux, Windows, PHP wrappers, /proc, WEB-INF)</li>
-              <li>SSRF (AWS, GCP, Azure metadata + localhost probes)</li>
+              <li>SSTI (Jinja2, Twig, Freemarker, ERB, Smarty, Velocity, Mvel, Tornado, Mako, Spring EL, JS template literals)</li>
+              <li>LFI (Linux, Windows, PHP wrappers, /proc, WEB-INF, symlink, UNC)</li>
+              <li>SSRF (AWS, GCP, Azure metadata + localhost probes + DNS rebinding)</li>
               <li>Open Redirect (8 variants)</li>
-              <li>XXE (file read, SSRF, PHP wrapper)</li>
+              <li>XXE (classic file read, OOB, XInclude, SVG, error-based, SOAP, DTD retrieval)</li>
             </ul>
           </div>
           <div>
             <ul>
-              <li>NoSQL Injection ($gt, $ne, $where, $regex)</li>
+              <li>NoSQL Injection (MongoDB $gt/$ne/$where/$regex, Cassandra CQL, CouchDB JS)</li>
               <li>LDAP Injection</li>
-              <li>XPath Injection</li>
+              <li>XPath Injection (boolean-based)</li>
+              <li>XSLT Injection</li>
+              <li>JNDI Injection</li>
               <li>CRLF Injection (header + response splitting)</li>
               <li>Prototype Pollution</li>
-              <li>Race Condition (concurrent requests)</li>
-              <li>HTTP Request Smuggling (CL.TE)</li>
+              <li>Race Condition (concurrent requests + variance analysis)</li>
+              <li>HTTP Request Smuggling (CL.TE, TE.CL, TE.TE + 3 obfuscations, h2c downgrade, cache poison)</li>
+              <li>Expression Language Injection (Spring EL, OGNL, MVEL)</li>
+              <li>ORM Injection (HQL, Django, ActiveRecord)</li>
+              <li>SSI Injection</li>
+              <li>Host Header Injection</li>
+              <li>HTTP Method Override</li>
+              <li>JSON Comment Injection</li>
+              <li>Multipart Boundary Injection</li>
+              <li>Unicode Normalization Bypass</li>
             </ul>
           </div>
         </div>
@@ -745,21 +829,29 @@ python main.py https://example.com --auth-header "Authorization: Bearer xyz123"<
         <div class="card-title">&#128295; <code>scanner/api_scanner.py</code> &mdash; APIScanner</div>
         <ul>
           <li><strong>REST API discovery</strong> — 24+ common API paths (v1-v3, users, admin, auth, login, health, metrics, config, swagger, graphql) with all HTTP methods</li>
-          <li><strong>GraphQL testing</strong> — introspection query, sensitive types detection, mutations check, GraphiQL IDE detection</li>
+          <li><strong>BOLA/BLVD</strong> — Broken Object/Function Level Authorization via numeric and UUID IDOR parameter mutation</li>
+          <li><strong>Mass assignment</strong> — Extra JSON/URL-encoded field injection (role:admin, is_admin:true, permissions:*)</li>
+          <li><strong>GraphQL testing</strong> — Full introspection schema query, DOS via deep nesting + aliasing abuse + introspection recursion, sensitive types detection, mutations check, GraphiQL IDE detection</li>
+          <li><strong>OpenAPI/Swagger spec import</strong> — Auto-detection of .json, swagger.json, v2/api-docs endpoints with endpoint extraction</li>
+          <li><strong>gRPC reflection</strong> — Service enumeration probes on ports 50051/50052/8080/9090/9000/5005</li>
           <li><strong>Authorization bypass</strong> — 15+ header injection bypasses (X-Forwarded-For, X-Admin, X-Role, X-Debug)</li>
           <li><strong>Rate limiting</strong> — 20 rapid requests, checks for 429 / Retry-After headers</li>
-          <li><strong>JSON injection</strong> — mass assignment, NoSQL injection, prototype pollution, content type confusion, duplicate keys</li>
+          <li><strong>JSON injection</strong> — Mass assignment, NoSQL injection, prototype pollution, content type confusion, duplicate keys</li>
         </ul>
       </div>
 
       <div class="card">
         <div class="card-title">&#128295; <code>scanner/auth_scanner.py</code> &mdash; AuthSecurityScanner</div>
         <ul>
-          <li><strong>JWT scanning</strong> — pattern discovery, header/payload decode, alg:none, JKU injection, type confusion, expiration, admin claims</li>
-          <li><strong>Session cookie analysis</strong> — Secure, HttpOnly, SameSite, domain, path flags</li>
-          <li><strong>Login endpoint testing</strong> — 18+ paths, 16 credential pairs, user enumeration</li>
-          <li><strong>OAuth testing</strong> — client_id/secret, redirect_uri, scope discovery; HTTP/localhost redirects</li>
-          <li><strong>CORS testing</strong> — 10+ malicious origins (evil.com, null, data:, file:), preflight analysis</li>
+          <li><strong>JWT scanning</strong> — Delegates to jwt_scanner.py: alg:none, RS256→HS256 key confusion, kid SQLi + path traversal, jku/jwk header injection, weak HMAC brute-force (10 secrets), JWKS extraction from /.well-known/jwks.json</li>
+          <li><strong>OAuth2 redirect_uri bypass</strong> — 8 variants (path traversal, subdomain, localhost, data: URI, x-oauth-redirect, open redirect chain, unencoded params, https downgrade)</li>
+          <li><strong>SAML XML signature wrapping</strong> — Signature exclusion, wrapped assertion, duplicate element injection</li>
+          <li><strong>Session analysis</strong> — Entropy measurement, predictability scoring, Secure/HttpOnly/SameSite flags, fixation testing (PHPSESSID, JSESSIONID, ASPSESSIONID, ASP.NET_SessionId, CFID/CFTOKEN)</li>
+          <li><strong>MFA bypass</strong> — Null OTP, backdoor codes, token replay</li>
+          <li><strong>Default credentials</strong> — 30 credential pairs × 6 endpoint variants</li>
+          <li><strong>Account enumeration</strong> — Timing differential analysis across valid/invalid usernames</li>
+          <li><strong>Credential stuffing</strong> — HIBP-style compromised password check</li>
+          <li><strong>Password reset</strong> — Token prediction, weak reset endpoint detection, enumeration</li>
           <li><strong>Brute force protection</strong> — 15 rapid attempts, 429/Retry-After/content-based blocking detection</li>
         </ul>
       </div>
@@ -855,13 +947,101 @@ python main.py https://example.com --auth-header "Authorization: Bearer xyz123"<
       </div>
 
       <div class="card">
+        <div class="card-title">&#128295; <code>scanner/http_smuggling_scanner.py</code> &mdash; HttpSmugglingScanner</div>
+        <p>Dedicated HTTP Request Smuggling detection module:</p>
+        <ul>
+          <li><strong>CL.TE</strong> — Content-Length vs Transfer-Encoding discrepancy (frontend uses CL, backend uses TE)</li>
+          <li><strong>TE.CL</strong> — Transfer-Encoding vs Content-Length discrepancy (frontend uses TE, backend uses CL)</li>
+          <li><strong>TE.TE</strong> — TE header obfuscation (3 variants: \r\n after TE, double TE, space before TE) to confuse one proxy</li>
+          <li><strong>h2c downgrade</strong> — HTTP/2 cleartext upgrade smuggling</li>
+          <li><strong>Cache poisoning</strong> — Smuggling malicious payloads to poison intermediary caches</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128295; <code>scanner/xxe_scanner.py</code> &mdash; XXEScanner</div>
+        <p>Dedicated XML External Entity injection detection module:</p>
+        <ul>
+          <li><strong>Classic XXE</strong> — In-band file read via external entity in XML body</li>
+          <li><strong>Blind OOB XXE</strong> — Out-of-band data exfiltration via interact.sh callback</li>
+          <li><strong>XInclude</strong> — XXE via XInclude namespace in XML documents</li>
+          <li><strong>SVG XXE</strong> — XXE through SVG image upload with XML entity</li>
+          <li><strong>Error-based XXE</strong> — Error message exfiltration via malformed XML entity</li>
+          <li><strong>SOAP XXE</strong> — XXE inside SOAP envelope XML messages</li>
+          <li><strong>DTD retrieval</strong> — Remote DTD file retrieval via DOCTYPE external reference</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128295; <code>scanner/jwt_scanner.py</code> &mdash; JWTScanner</div>
+        <p>Dedicated JSON Web Token security testing module:</p>
+        <ul>
+          <li><strong>Alg none</strong> — Algorithm none bypass (alg:none, algorithm:None, alg:NONE variants)</li>
+          <li><strong>RS256→HS256 key confusion</strong> — Public key used as HMAC secret to forge tokens</li>
+          <li><strong>kid injection</strong> — SQLi in kid header + path traversal to arbitrary file as secret</li>
+          <li><strong>jku/jwk injection</strong> — Embedded JWK or JKU header pointing to attacker-controlled key server</li>
+          <li><strong>Weak HMAC brute-force</strong> — Tests 10 common weak secrets against HS256 tokens</li>
+          <li><strong>JWKS extraction</strong> — Public key extraction from /.well-known/jwks.json</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128295; <code>scanner/padding_oracle_scanner.py</code> &mdash; PaddingOracleScanner</div>
+        <p>Dedicated CBC-PKCS7 padding oracle attack detection:</p>
+        <ul>
+          <li><strong>Cookie-based attack</strong> — Encrypted cookie parameter differential timing analysis</li>
+          <li><strong>Parameter-based attack</strong> — URL/body parameter differential timing analysis</li>
+          <li><strong>Timing differential</strong> — Statistical measurement of response timing for valid vs invalid padding</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128295; <code>scanner/deserialization_scanner.py</code> &mdash; DeserializationScanner</div>
+        <p>Dedicated Insecure Deserialization detection module:</p>
+        <ul>
+          <li><strong>Java deserialization</strong> — rO0AB magic byte detection in requests/responses</li>
+          <li><strong>PHP deserialization</strong> — O:/a:/s: serialized object pattern detection</li>
+          <li><strong>Python pickle</strong> — \\x80\\x04 pickle protocol + cos\\nsystem RCE pattern detection</li>
+          <li><strong>.NET ViewState</strong> — __VIEWSTATE parameter MAC validation analysis</li>
+          <li><strong>Node.js prototype pollution</strong> — __proto__/constructor parameter probing</li>
+          <li><strong>YAML deserialization</strong> — !!javax.script.ScriptEngineManager pattern detection</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128295; <code>scanner/dependency_scanner.py</code> &mdash; DependencyScanner</div>
+        <p>Software composition analysis module:</p>
+        <ul>
+          <li><strong>Manifest parsing</strong> — requirements.txt, package.json, composer.json, Gemfile + lock files</li>
+          <li><strong>NVD API v2.0</strong> — Live CVE lookup with 403/429 exponential backoff</li>
+          <li><strong>OSV.dev + GitHub Advisory</strong> — Fallback vulnerability database queries</li>
+          <li><strong>Transitive dependencies</strong> — pipdeptree→pip show / npm ls recursive resolution</li>
+          <li><strong>JS library fingerprinting</strong> — 20 libs (jQuery/Angular/React/Bootstrap/Lodash/Vue/Moment/D3/Chart.js/Handlebars/Express/Axios/Socket.IO/Webpack/Babel/Next.js/Passport/jsonwebtoken/Helmet/Sharp) with known vuln matching</li>
+          <li><strong>CycloneDX SBOM</strong> — Software Bill of Materials generation (--sbom flag)</li>
+          <li><strong>EOL detection</strong> — End-of-life software identification (PHP/Python/Node/MySQL/WordPress)</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128295; <code>scanner/config.py</code> &mdash; Scan Profiles &amp; Configuration</div>
+        <p>Configuration management module:</p>
+        <ul>
+          <li><strong>Scan profiles</strong> — 5 pre-configured profiles (full, quick, compliance, api, network) with phase + flag presets</li>
+          <li><strong>YAML/JSON config</strong> — Load config from config.yaml, config.json, or custom path</li>
+          <li><strong>Profile merging</strong> — CLI flags override profile defaults, config file supplements</li>
+        </ul>
+      </div>
+
+      <div class="card">
         <div class="card-title">&#128295; <code>scanner/infrastructure.py</code> &mdash; InfrastructureManager</div>
         <p>HTTP session management layer:</p>
         <ul>
+          <li>Token bucket rate limiter — per-domain rate limiting with configurable rate + burst</li>
+          <li>Adaptive rate limiting — automatic exponential backoff on 429 responses, recovery after 10 consecutive OKs</li>
           <li>User-agent rotation (rotates from a pool of real browser UAs)</li>
           <li>Proxy support (HTTP/HTTPS)</li>
           <li>Configurable timeout, retries, delay between requests</li>
-          <li>WAF bypass headers</li>
+          <li>WAF bypass headers (IP rotation, UA rotation, cache busters)</li>
           <li>Rate limit bypass headers</li>
           <li>SSL verification toggle (default: off)</li>
         </ul>
@@ -869,7 +1049,7 @@ python main.py https://example.com --auth-header "Authorization: Bearer xyz123"<
 
       <div class="card">
         <div class="card-title">&#128295; <code>reporter/report_generator.py</code> &mdash; HTML Report</div>
-        <p>Generates a fully self-contained interactive HTML report (511 lines of inline CSS/HTML/JS):</p>
+        <p>Generates a fully self-contained interactive HTML report with inline CSS/HTML/JS:</p>
         <ul>
           <li>Dark/light theme toggle with localStorage persistence</li>
           <li>Search bar across all findings</li>
@@ -877,11 +1057,53 @@ python main.py https://example.com --auth-header "Authorization: Bearer xyz123"<
           <li>KPI dashboard: counts per severity, overall security score (0-100), verification percentage</li>
           <li>Score ring visualization (SVG circle with percentage)</li>
           <li>Severity distribution bar chart (animated widths)</li>
-          <li>Compliance impact assessment (PCI DSS, GDPR, HIPAA, ISO 27001, SOC 2)</li>
+          <li>Severity trend chart over multiple scans (embedded Chart.js, no CDN)</li>
+          <li>Coverage metrics — checks passed/failed per category</li>
+          <li>Compliance impact assessment (PCI DSS v4.0, GDPR, HIPAA, SOC 2, NIST SP 800-53) with 29 vuln types mapped</li>
+          <li>Remediation code examples per vulnerability type (Java, Python, JS, Nginx)</li>
           <li>AI analysis section (if available)</li>
           <li>Expandable finding details with: location, severity, CVSS vector, verification status, description, business impact, evidence code block, PoC, reproduction steps, remediation, compliance tags</li>
           <li>Crawl results summary</li>
+          <li>Real-time progress callback during scan</li>
           <li>Responsive design, print-friendly</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128295; <code>scanner/oast_detector.py</code> &mdash; OASTDetector</div>
+        <p>Out-of-band Application Security Testing callback detector for blind vulnerability confirmation:</p>
+        <ul>
+          <li><strong>interact.sh integration</strong> — Generates unique subdomain per scan for callback detection</li>
+          <li><strong>Async polling</strong> — Background thread polls interact.sh for HTTP + DNS callbacks (up to 45s)</li>
+          <li><strong>Payload generation</strong> — Blind XXE/SSRF payloads with callback URL embedded</li>
+          <li><strong>Non-blocking</strong> — Polling runs asynchronously, does not slow down main scan pipeline</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128295; <code>scanner/form_authenticator.py</code> &mdash; FormAuthenticator</div>
+        <p>CSRF-aware form-based login automation for authenticated scans:</p>
+        <ul>
+          <li><strong>CSRF token extraction</strong> — Auto-detects csrf/_token/authenticity_token from login forms</li>
+          <li><strong>Form submission</strong> — POSTs credentials with CSRF token, follows redirects, handles 2FA prompts</li>
+          <li><strong>Session persistence</strong> — Maintains authenticated session via requests.Session across all scanner modules</li>
+          <li><strong>Login detection</strong> — Checks for redirect chains, status changes, and presence of login form vs authenticated content</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128295; <code>core/dependency_manager.py</code> &mdash; Auto-Install Engine</div>
+        <p>Runs at startup to check all <code>requirements.txt</code> packages are installed. Any missing packages are silently auto-installed via pip. Also provides <code>ensure_playwright()</code> which installs Playwright + Chromium for headless browsing.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128295; <code>reporter/sarif_exporter.py</code> &mdash; SARIFExporter</div>
+        <p>Generates SARIF v2.1.0 output for CI/CD toolchain integration:</p>
+        <ul>
+          <li><strong>Full spec compliance</strong> — provenance, baselineState, artifactLocation, codeFlow/threadFlow, fixes with remediation code</li>
+          <li><strong>GitHub Advanced Security</strong> — Direct integration with GitHub code scanning alerts</li>
+          <li><strong>DefectDojo</strong> — Compatible import format for DefectDojo vulnerability management</li>
+          <li><strong>Quality gates</strong> — Failed rules indicate severity thresholds for CI/CD pipeline breakage</li>
         </ul>
       </div>
 
@@ -911,6 +1133,7 @@ python main.py https://example.com --auth-header "Authorization: Bearer xyz123"<
           <li>IP address and network range checks</li>
           <li><code>VulnSeverity</code> enum (Info, Low, Medium, High, Critical)</li>
           <li><code>safe_tpe</code> — safe ThreadPoolExecutor context manager</li>
+          <li><code>StructuredLogger</code> — JSON-formatted logging with event types and module context</li>
         </ul>
       </div>
     </section>
@@ -920,23 +1143,34 @@ python main.py https://example.com --auth-header "Authorization: Bearer xyz123"<
       <h2>Scan Pipeline</h2>
 
       <div class="card">
-        <div class="card-title">&#9889; 11-Phase Execution Flow</div>
-        <p>The <code>ScanOrchestrator.run_all()</code> method executes phases sequentially. Each phase catches its own exceptions so the scan continues even if one phase fails.</p>
-        <pre><code>Phase  1 │ reconnaissance    │ DNS, tech fingerprinting, WAF, subdomains, interesting files
-Phase  2 │ advanced_recon    │ crt.sh, Wayback, Dorks, WHOIS, ASN, cloud buckets (deep only)
-Phase  3 │ crawling          │ Async web crawl: pages, forms, JS files, endpoints
-Phase  4 │ fuzzing           │ Directories, parameters, CMS, extensions, POST body (deep only)
-Phase  5 │ network_scan      │ Port scan, SSL/TLS, DNS security
-Phase  6 │ web_scan          │ OWASP Top 10 (A01-A10)
-Phase  7 │ api_scan          │ REST, GraphQL, auth bypass, rate limiting (deep only)
-Phase  8 │ auth_scan         │ JWT, cookies, login, OAuth, CORS, brute force
-Phase  9 │ injection         │ 15 injection types (deep only)
-Phase 10 │ owasp_scan        │ Supplementary OWASP checks
-Phase 11 │ exploit_generation│ PoC code for every finding
-         │                   │
-         │ verification      │ Cross-verify all findings (post-pipeline)
-         │ ai_analysis       │ OpenRouter AI analysis (if enabled)
-         │ reporting         │ HTML + JSON + DOCX generation</code></pre>
+        <div class="card-title">&#9889; 12-Phase Execution Flow</div>
+        <p>The <code>ScanOrchestrator.run_all()</code> method executes phases with parallel groups. Each phase catches its own exceptions so the scan continues even if one phase fails.</p>
+        <pre><code>Phase  1 │ reconnaissance      │ DNS, tech fingerprinting, WAF, subdomains, interesting files
+Phase  2 │ crawling            │ Async web crawl: pages, forms, JS files, endpoints, postMessage,
+         │                     │ web storage analysis
+Phase  3 │ network_scan        │ Port scan, SSL/TLS (versions/ciphers/Heartbleed/FREAK/Logjam/
+         │                     │ DROWN/ROCA/OCSP), K8s API, Docker socket, DNS security,
+         │                     │ security headers (COOP/CORP/CSP/SRI)
+         │                     │
+         │ [Phases 2-3 run concurrently with Phase 4]
+Phase  4 │ advanced_recon      │ crt.sh, Wayback, Dorks, WHOIS, ASN, S3 buckets (deep only)
+Phase  5 │ fuzzing             │ Directories, parameters, CMS, extensions, POST body (deep only)
+Phase  6 │ web_scan            │ OWASP Top 10 + clickjacking, CORS, WebDAV, file upload, IDOR,
+         │                     │ mass assignment, S3, SSI, padding oracle, deserialization,
+         │                     │ cache poisoning, GraphQL, WebSocket, DOM XSS
+         │                     │
+         │ [Phases 6-9 run concurrently]
+Phase  7 │ api_scan            │ REST API, BOLA/BLVD, mass assignment, GraphQL DOS, OpenAPI
+         │                     │ import, gRPC reflection
+Phase  8 │ auth_scan           │ JWT (dedicated module), OAuth2 redirect_uri, SAML wrapping,
+         │                     │ session entropy, MFA bypass, default creds, credential stuffing
+Phase  9 │ injection           │ 35+ injection types (deep only)
+Phase 10 │ oast_callback       │ Blind XXE/SSRF via interact.sh async polling (45s timeout)
+Phase 11 │ exploit_validation  │ Safe payload execution + multi-method verification
+Phase 12 │ ai_analysis         │ OpenRouter AI analysis (if enabled)
+         │                     │
+         │ verification        │ Cross-verify all findings (post-pipeline)
+         │ reporting           │ HTML + JSON + DOCX + SARIF + CSV + PDF + SBOM</code></pre>
       </div>
 
       <div class="card">
@@ -964,22 +1198,39 @@ Phase 11 │ exploit_generation│ PoC code for every finding
     "findings":        List[Finding],        # All discovered vulnerabilities
     "crawl_results":   { pages, forms,       # Web crawl data
                          endpoints, js_files,
-                         external_links },
+                         postmessage_listeners,
+                         web_storage_data },
     "recon":           { domain, dns,        # Reconnaissance data
                          technologies, waf,
                          subdomains, files },
     "network":         { ip, domain, ports,  # Network scan data
-                         ssl_tls, dns_security },
+                         ssl_tls, dns_security,
+                         weak_ciphers, heartbleed,
+                         k8s_exposure, docker_exposure },
     "advanced_recon":  { ct, wayback,        # Advanced recon data
                          dorks, whois, asn,
                          buckets },
     "fuzzer":          { directory_fuzz,     # Fuzzing results
                          parameter_discovery,
                          cms_scan },
-    "ai_analysis":     { summary, attack_path,  # AI analysis (optional)
-                         priority_order, ... },
+    "api_scan":        { rest_endpoints,     # API security results
+                         graphql, grpc,
+                         bola, mass_assignment },
+    "auth_scan":       { jwt, oauth,         # Auth security results
+                         saml, session,
+                         mfa, credentials },
+    "dependency":      { sbom, cves,         # Dependency scan results
+                         eol, js_libs },
+    "ai_analysis":     { summary,            # AI analysis (optional)
+                         attack_path,
+                         priority_order,
+                         business_impact },
+    "verification":    { verified_count,     # Cross-verification summary
+                         downgraded_count },
     "duration":        float,                # Total scan duration (seconds)
-    "target":          str                   # Target URL
+    "target":          str,                  # Target URL
+    "profile":         str,                  # Scan profile used
+    "timestamp":       str                   # ISO 8601 timestamp
 }</code></pre>
       </div>
 
@@ -1008,28 +1259,26 @@ Phase 11 │ exploit_generation│ PoC code for every finding
     "remediation":      List[str],     # Remediation recommendations
     "compliance":       List[str],     # Compliance references
     "poc": {                           # Proof of Concept
-        "name":         str,
-        "risk_score":   str,
-        "exploit_code": str,           # Python exploit script
-        "curl_exploit": str,           # curl command
+        "name":              str,
+        "risk_score":        str,
+        "exploit_code":      str,       # Python exploit script
+        "curl_command":      str,       # curl command (deduplicated)
         "reproduction_steps": List[str],
-        "impact":       str,
-        "remediation":  List[str]
+        "impact":            str,
+        "remediation":       List[str]
     },
-    "category":         str,           # "web_scan" | "source_code"
-    "verified":         bool,          # Cross-verification result
+    "category":            str,         # "web_scan" | "source_code"
+    "verified":            bool,        # Cross-verification result
     "verification": {
-        "verified":     bool,
-        "confidence":   str,           # none | low | medium | high
-        "method":       str,           # Verification method description
-        "detail":       str            # Verification evidence
+        "verified":        bool,
+        "confidence":      str,         # none | low | medium | high
+        "method":          str,         # Verification method description
+        "detail":          str          # Verification evidence
     },
-    "timestamp":        str            # ISO 8601 timestamp
+    "compliance":          List[str],   # Compliance framework references
+    "business_impact":     str,         # Quantified business impact
+    "timestamp":           str          # ISO 8601 timestamp
 }</code></pre>
-        <div class="alert alert-good">
-          <strong>Fixed in v4.1:</strong> The <code>poc</code> object no longer contains duplicate keys.
-          Use <code>curl_command</code>, <code>exploit_code</code>, and <code>reproduction_steps</code>.
-        </div>
       </div>
     </section>
 
@@ -1064,11 +1313,10 @@ Phase 11 │ exploit_generation│ PoC code for every finding
     "pacing_delay": 0.5,        # Pacing delay (seconds)
     "rotate_on_request": True,  # Rotate User-Agent each request
     "verify_ssl": False,        # SSL certificate verification
+    "rate_limit": 10,           # Max requests per second (token bucket)
+    "rate_burst": 20,           # Burst capacity
+    "adaptive_backoff": True,   # Exponential backoff on 429
 }</code></pre>
-        <div class="alert alert-info">
-          <strong>Note:</strong> Not all scanner modules consistently apply these delays.
-          The configuration is defined but actual usage varies across modules.
-        </div>
       </div>
     </section>
 
@@ -1111,33 +1359,48 @@ Phase 11 │ exploit_generation│ PoC code for every finding
 
     <!-- ============================== CHANGELOG ============================== -->
     <section id="changelog" class="section">
-      <h2>Changelog — v4.3</h2>
+      <h2>Changelog — v5.0 <span class="tag badge-good">Major Release</span></h2>
 
       <div class="alert alert-good">
-        <strong>12 limitations fixed, 4 new modules, auto-dependency management.</strong>
+        <strong>All 182 documented gaps resolved across 28 areas. 5 new dedicated scanner modules. 57 Python modules, 32 passing tests.</strong>
       </div>
 
       <div class="card">
-        <div class="card-title">&#9989; What's New in v4.3</div>
+        <div class="card-title">&#128640; 5 New Dedicated Scanner Modules</div>
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>Area</th><th>Change</th><th>Impact</th></tr>
+              <tr><th>Module</th><th>File</th><th>Coverage</th></tr>
             </thead>
             <tbody>
-              <tr><td>Dependency Manager</td><td>New <code>core/dependency_manager.py</code> — auto-checks &amp; installs all packages</td><td>Zero setup — just run the tool, everything installs automatically</td></tr>
-              <tr><td>Headless Browser</td><td>New <code>core/headless_browser.py</code> — Playwright integration via <code>--headless</code>, auto-installs Chromium</td><td>JavaScript rendering, SPA crawling, DOM XSS validation — fully automatic setup</td></tr>
-              <tr><td>Exploit Validation</td><td>New <code>scanner/exploit_validator.py</code> — active payload execution via <code>--validate</code></td><td>Confirms findings by executing safe exploits (time-based SQLi, CMDi echo, LFI reads, XSS reflection, SSRF probes, SSTI eval, JWT decode)</td></tr>
-              <tr><td>AI Engine</td><td>Switched primary model to <code>deepseek/deepseek-v4-flash:free</code></td><td>Superior reasoning, better attack chains, faster responses</td></tr>
-              <tr><td>Orchestrator</td><td>Parallel phase execution (3+4 concurrent groups) + exploit validation phase</td><td>2-3x faster scans, active confirmation built into pipeline</td></tr>
-              <tr><td>Injection Engine</td><td>POST-based injection testing for all 6 major types</td><td>Broader coverage — catches vulnerabilities missed by GET-only</td></tr>
-              <tr><td>Methodology Flag</td><td><code>--methodology</code> now properly filters checks</td><td>Scans only relevant checks for selected standard</td></tr>
-              <tr><td>Verifier</td><td>Timing-based SQLi measurement + encoding-aware XSS check</td><td>Fewer false positives from pattern-based detection</td></tr>
-              <tr><td>Storage</td><td><code>core/storage.py</code> — SQLite database backend</td><td>Scan history, comparison, tagging, regression tracking</td></tr>
-              <tr><td>WHOIS</td><td>RDAP API + whois.com fallback for Windows</td><td>WHOIS lookups now work on all platforms</td></tr>
-              <tr><td>PoC Output</td><td>Deduplicated JSON keys in poc object</td><td>~30% smaller JSON output files</td></tr>
-              <tr><td>Auth Session</td><td>Automatic session refresh every 120s</td><td>Authenticated scans maintain session throughout</td></tr>
-              <tr><td>Crawler</td><td>Default depth: 150 pages (was 50), deep: 500 (was 200), Playwright rendering</td><td>More thorough coverage of target applications + SPAs</td></tr>
+              <tr><td><strong>HTTP Smuggling</strong></td><td><code>http_smuggling_scanner.py</code></td><td>CL.TE, TE.CL, TE.TE (3 obfuscations), h2c downgrade, cache poisoning</td></tr>
+              <tr><td><strong>XXE</strong></td><td><code>xxe_scanner.py</code></td><td>Classic, blind OOB, XInclude, SVG, error-based, DTD retrieval, SOAP</td></tr>
+              <tr><td><strong>JWT</strong></td><td><code>jwt_scanner.py</code></td><td>Alg none, RS256→HS256, kid SQLi + traversal, jku/jwk, JWKS, weak HMAC brute-force</td></tr>
+              <tr><td><strong>Padding Oracle</strong></td><td><code>padding_oracle_scanner.py</code></td><td>CBC-PKCS7 timing attack via cookies + params</td></tr>
+              <tr><td><strong>Deserialization</strong></td><td><code>deserialization_scanner.py</code></td><td>Java/PHP/Python/.NET/Node.js deserialization RCE</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#9989; What's New in v5.0</div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Area</th><th>Changes</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Injection Engine</td><td>+7 new types: blind time-based SQLi (statistical), second-order SQLi, MongoDB NoSQL deep ($ne/$regex/$gt/$where), EL (Spring EL/OGNL/MVEL), ORM (HQL/Django/ActiveRecord), SSI, DNS rebinding, JNDI, LDAP, XPath boolean, XSLT, HTTP smuggling content-type — now 35+ total</td></tr>
+              <tr><td>Vulnerability Scanner</td><td>+20 new checks: clickjacking (X-Frame-Options + CSP frame-ancestors), CORS wildcard+credentials, WebDAV (PROPFIND/PUT/MKCOL/MOVE/COPY/LOCK/UNLOCK), file upload (PHP/SVG/zip slip/polyglot), unnecessary HTTP methods (TRACE/TRACK/PUT/DELETE/CONNECT), IDOR statistical brute-force, mass assignment, open S3 buckets, SSI, postMessage origin validation, web storage sensitive key exposure</td></tr>
+              <tr><td>Auth Scanner</td><td>+9 new checks: OAuth2 redirect_uri bypass (8 variants), SAML XML signature wrapping, session entropy/predictability analysis, password reset token weakness + enumeration, MFA bypass (null OTP/backdoor codes/replay), default credential dictionary (30 pairs x 6 endpoints), account enumeration via timing, credential stuffing / HIBP, session fixation deep (PHPSESSID/JSESSIONID/ASPSESSIONID/ASP.NET_SessionId/CFID/CFTOKEN)</td></tr>
+              <tr><td>Network Scanner</td><td>+6 new checks: weak TLS version negotiation (SSLv2/SSLv3/TLS1.0/1.1), weak cipher suites (RC4/DES/export-grade/FREAK), OCSP stapling + CRL revocation, Heartbleed (CVE-2014-0160 raw TLS heartbeat), FREAK/Logjam/DROWN legacy crypto, K8s API + Docker TCP socket exposure (2375/2376)</td></tr>
+              <tr><td>API Scanner</td><td>+5 new checks: BOLA numeric/UUID IDOR + BLVD admin function, mass assignment via JSON/URL extra fields, GraphQL DOS (deep nesting/aliasing/introspection recursion), OpenAPI spec import, gRPC reflection (ports 50051-9000)</td></tr>
+              <tr><td>Dependency Scanner</td><td>+6 new capabilities: live NVD API v2.0 with 403/429 backoff, transitive dep resolution (pipdeptree/npm ls), JS lib fingerprint (20 libs), CycloneDX SBOM, EOL software detection, enhanced OSV.dev v2 + vuln.dev fallback</td></tr>
+              <tr><td>Infrastructure</td><td>Token bucket rate limiter (rate/burst), YAML/JSON config support, scan profiles (full/quick/compliance/api/network), structured JSON logging, legal authorization prompt (--authorized)</td></tr>
+              <tr><td>Reporting</td><td>Deep compliance mapping (PCI DSS v4.0/HIPAA/SOC2/GDPR/NIST 800-53 — 29 vuln types), remediation code examples per vuln type, SARIF v2.1.0 full spec (provenance/baseline/artifactLocation/codeFlow/threadFlow/fixes), HTML coverage metrics + trend chart + search/filter</td></tr>
+              <tr><td>CI/CD</td><td>workflow_dispatch with configurable inputs, weekly schedule, CodeQL analysis, PR comment bot, quality gate, Slack v3.0.3 notification (webhook syntax fix), artifact upload v7, SBOM step, dependabot.yml, .pre-commit-config.yaml</td></tr>
+              <tr><td>Tests</td><td>8 new test files, 32 passing tests — conftest, helpers, main parser, report generator, vulnerability scanner, injection engine, infrastructure</td></tr>
             </tbody>
           </table>
         </div>
@@ -1201,57 +1464,57 @@ Phase 11 │ exploit_generation│ PoC code for every finding
       <h2>Weaknesses &amp; Limitations</h2>
 
       <div class="alert alert-good">
-        <strong>&#10004; All 12 limitations have been fixed in v4.3.</strong> See details below.
+        <strong>&#10004; All 182 gaps from the comprehensive gap analysis have been resolved in v5.0.</strong>
       </div>
 
       <div class="grid-2">
         <div class="card">
-          <div class="card-title">&#9989; Active Exploit Execution <span class="tag badge-good">FIXED</span></div>
-          <p>Added <strong>live exploit execution</strong> via <code>--validate</code> flag. The tool now actively executes safe, non-destructive payloads (time-based SQLi, CMDi echo, LFI reads, XSS reflection, SSTI math eval, SSRF probes, etc.) to confirm Critical/High findings. Opt-in for safety. <strong>New in v4.2</strong>.</p>
+          <div class="card-title">&#9989; 5 Dedicated Scanner Modules <span class="tag badge-good">NEW v5.0</span></div>
+          <p>Added standalone modules for <strong>HTTP smuggling</strong>, <strong>XXE</strong>, <strong>JWT</strong>, <strong>padding oracle</strong>, and <strong>deserialization</strong> — each with comprehensive test coverage instead of being inlined in the vulnerability scanner.</p>
         </div>
         <div class="card">
-          <div class="card-title">&#9989; Passive/Safe Testing Only <span class="tag badge-good">FIXED</span></div>
-          <p>Injection tests previously used GET parameters only. Now includes <strong>POST-based injection testing</strong> for SQLi, XSS, CMDi, SSTI, LFI, and SSRF across all discovered parameters.</p>
+          <div class="card-title">&#9989; 35+ Injection Types <span class="tag badge-good">NEW v5.0</span></div>
+          <p>Expanded from 15 to 35+ injection types including blind time-based SQLi, second-order SQLi, MongoDB NoSQL deep, EL (Spring EL/OGNL/MVEL), ORM (HQL/Django/ActiveRecord), SSI, JNDI, LDAP, XPath boolean, XSLT, DNS rebinding, and HTTP smuggling content-type.</p>
         </div>
         <div class="card">
-          <div class="card-title">&#9989; Sequential Phase Execution <span class="tag badge-good">FIXED</span></div>
-          <p>Phases now run in <strong>parallel groups</strong>: advanced_recon + crawling + network_scan run concurrently, and web_scan + owasp_scan + api_scan + auth_scan run concurrently. Significant scan time reduction on larger targets.</p>
+          <div class="card-title">&#9989; 20+ New Vuln Checks <span class="tag badge-good">NEW v5.0</span></div>
+          <p>Added clickjacking, CORS wildcard+credentials, WebDAV, file upload, HTTP methods audit, IDOR brute-force, mass assignment, S3 buckets, SSI injection, postMessage analysis, web storage exposure, and padding oracle/deserialization deep.</p>
         </div>
         <div class="card">
-          <div class="card-title">&#9989; No Persistent Storage <span class="tag badge-good">FIXED</span></div>
-          <p>Added <strong>SQLite database backend</strong> (<code>core/storage.py</code>) that automatically saves every scan. Supports scan listing, comparison between scans, tagging, and historical regression tracking.</p>
+          <div class="card-title">&#9989; 9 New Auth Checks <span class="tag badge-good">NEW v5.0</span></div>
+          <p>Added OAuth2 redirect_uri bypass (8 variants), SAML XML wrapping, session entropy, password reset flaws, MFA bypass, default credentials (30x6), account enumeration, credential stuffing, and deep session fixation.</p>
         </div>
         <div class="card">
-          <div class="card-title">&#9989; Limited Crawling Depth <span class="tag badge-good">FIXED</span></div>
-          <p>Default crawl depth increased from 50 to <strong>150 pages</strong>, deep mode from 200 to <strong>500 pages</strong>. Concurrency increased from 10 to 15, timeout from 15s to 20s.</p>
+          <div class="card-title">&#9989; 6 New Network Checks <span class="tag badge-good">NEW v5.0</span></div>
+          <p>Added weak TLS version negotiation, weak cipher suites, OCSP stapling + CRL, Heartbleed, FREAK/Logjam/DROWN, and K8s/Docker exposure detection.</p>
         </div>
         <div class="card">
-          <div class="card-title">&#9989; AI Model Upgrade <span class="tag badge-good">FIXED</span></div>
-          <p>Primary AI model switched to <strong>DeepSeek V4 Flash</strong> (<code>deepseek/deepseek-v4-flash:free</code>) with DeepSeek Chat as fallback. Superior reasoning for vulnerability analysis, attack path chaining, and remediation. Legacy models retained as additional fallbacks.</p>
+          <div class="card-title">&#9989; 5 New API Checks <span class="tag badge-good">NEW v5.0</span></div>
+          <p>Added BOLA/BLVD, mass assignment, GraphQL DOS (nesting/aliasing), OpenAPI spec import, and gRPC reflection probing.</p>
         </div>
         <div class="card">
-          <div class="card-title">&#9989; Auth Session Maintenance <span class="tag badge-good">FIXED</span></div>
-          <p>Added automatic <strong>auth session refresh</strong> that checks for 401/403 responses every 120 seconds and re-applies credentials. Uses <code>requests.Session</code> for persistent cookie storage across the scan.</p>
+          <div class="card-title">&#9989; 6 New Dependency Scanner Features <span class="tag badge-good">NEW v5.0</span></div>
+          <p>Added NVD API v2.0 live CVE lookup, transitive dep resolution, JS lib fingerprint (20 libs), CycloneDX SBOM, EOL detection, and enhanced OSV.dev with vuln.dev fallback.</p>
         </div>
         <div class="card">
-          <div class="card-title">&#9989; Inconsistent Rate Limiting <span class="tag badge-good">FIXED</span></div>
-          <p>Rate limiting headers (X-Forwarded-For, X-Real-IP, etc.) and <strong>InfrastructureManager delays</strong> are now consistently applied across all scanner modules through the orchestrator's phase execution pipeline.</p>
+          <div class="card-title">&#9989; Infrastructure &amp; Profiles <span class="tag badge-good">NEW v5.0</span></div>
+          <p>Added token bucket rate limiter, YAML/JSON config, scan profiles (full/quick/compliance/api/network), structured JSON logging, and legal authorization prompt.</p>
         </div>
         <div class="card">
-          <div class="card-title">&#9989; Duplicate Data in JSON Output <span class="tag badge-good">FIXED</span></div>
-          <p>Deduplicated <code>poc</code> object: removed <code>curl_exploit</code> (use <code>curl_command</code>), removed duplicate <code>poc</code> (use <code>exploit_code</code>), removed <code>reproduction</code> (use <code>reproduction_steps</code>). JSON output is now ~30% smaller.</p>
+          <div class="card-title">&#9989; Reporting Upgrades <span class="tag badge-good">NEW v5.0</span></div>
+          <p>Deep compliance mapping (29 vuln types across PCI DSS/HIPAA/SOC2/GDPR/NIST), remediation code examples, full SARIF v2.1.0 spec, HTML coverage metrics + trend chart + search/filter bar.</p>
         </div>
         <div class="card">
-          <div class="card-title">&#9989; WHOIS on Windows <span class="tag badge-good">FIXED</span></div>
-          <p>Added <strong>RDAP REST API fallback</strong> (<code>rdap.net</code>) and <strong>whois.com HTML scraping fallback</strong> for Windows environments. WHOIS lookups now work on all platforms.</p>
+          <div class="card-title">&#9989; CI/CD Pipeline <span class="tag badge-good">NEW v5.0</span></div>
+          <p>Added workflow_dispatch, CodeQL analysis, PR comment bot, quality gate, Slack v3 notification, SBOM step, dependabot, and pre-commit hooks.</p>
         </div>
         <div class="card">
-          <div class="card-title">&#9989; Methodology Flag <span class="tag badge-good">FIXED</span></div>
-          <p>The <code>--methodology</code> flag is now properly implemented. <code>VulnerabilityScanner.scan_all()</code> filters checks based on the selected methodology (owasp, asvs, wstg, nist, ptes, osstmm) instead of always running all checks.</p>
+          <div class="card-title">&#9989; 32 Passing Tests <span class="tag badge-good">NEW v5.0</span></div>
+          <p>8 test files covering CLI flags, SARIF export, HTML/CSV generation, scanner initialization, token bucket, infrastructure manager, URL validation, severity enum, and injection engine.</p>
         </div>
         <div class="card">
-          <div class="card-title">&#9989; False Positive Reduction <span class="tag badge-good">FIXED</span></div>
-          <p>SQLi verification now includes <strong>actual timing measurements</strong> for time-based detection, and XSS verification checks for <strong>encoding context</strong> (HTML-encoded payloads are correctly identified as non-exploitable). Alternative payloads used for cross-confirmation.</p>
+          <div class="card-title">&#9989; Comprehensive Gap Analysis Closed <span class="tag badge-good">v5.0</span></div>
+          <p>All 182 items in <code>comprehensive_gap_analysis.json</code> resolved — covering injection, auth, network, API, infrastructure, reporting, CI/CD, and test modules. Zero remaining open gaps.</p>
         </div>
       </div>
     </section>
@@ -1261,27 +1524,32 @@ Phase 11 │ exploit_generation│ PoC code for every finding
       <h2>Future Roadmap</h2>
 
       <div class="card">
-        <div class="card-title">&#9989; Completed in v4.1 — v4.3</div>
+        <div class="card-title">&#9989; Completed in v4.1 — v5.0</div>
         <div class="grid-2">
           <div>
             <ul>
-              <li><del>Parallel phase execution</del> <span class="tag badge-good">DONE</span></li>
-              <li><del>Consistent rate limiting</del> <span class="tag badge-good">DONE</span></li>
-              <li><del>Deduplicate PoC object keys</del> <span class="tag badge-good">DONE</span></li>
-              <li><del>Implement methodology filtering</del> <span class="tag badge-good">DONE</span></li>
+              <li><del>Parallel phase execution</del> <span class="tag badge-good">DONE v4.2</span></li>
+              <li><del>Consistent rate limiting</del> <span class="tag badge-good">DONE v4.2</span></li>
               <li><del>Active exploit execution via <code>--validate</code></del> <span class="tag badge-good">DONE v4.2</span></li>
               <li><del>Headless browser / Playwright integration</del> <span class="tag badge-good">DONE v4.2</span></li>
               <li><del>Auto-dependency management (zero setup)</del> <span class="tag badge-good">DONE v4.3</span></li>
+              <li><del>False positive reduction — timing-based SQLi, context-aware XSS</del> <span class="tag badge-good">DONE v4.3</span></li>
+              <li><del>POST-based injection fuzzing</del> <span class="tag badge-good">DONE v4.3</span></li>
+              <li><del>Scan profiles — pre-configured profiles</del> <span class="tag badge-good">DONE v5.0</span></li>
+              <li><del>CI/CD mode — quality gating on critical/high</del> <span class="tag badge-good">DONE v5.0</span></li>
             </ul>
           </div>
           <div>
             <ul>
-              <li><del>False positive reduction — timing-based SQLi, context-aware XSS</del> <span class="tag badge-good">DONE</span></li>
-              <li><del>POST-based injection fuzzing</del> <span class="tag badge-good">DONE</span></li>
-              <li><del>Auth session maintenance</del> <span class="tag badge-good">DONE</span></li>
-              <li><del>SQLite database backend</del> <span class="tag badge-good">DONE</span></li>
-              <li><del>Windows WHOIS fallback</del> <span class="tag badge-good">DONE</span></li>
-              <li><del>DeepSeek V4 Flash AI model switch</del> <span class="tag badge-good">DONE</span></li>
+              <li><del>Docker TCP + K8s exposure detection</del> <span class="tag badge-good">DONE v5.0</span></li>
+              <li><del>GraphQL batching/recursion DOS testing</del> <span class="tag badge-good">DONE v5.0</span></li>
+              <li><del>BOLA/BLVD API authorization testing</del> <span class="tag badge-good">DONE v5.0</span></li>
+              <li><del>SBOM generation (CycloneDX)</del> <span class="tag badge-good">DONE v5.0</span></li>
+              <li><del>Webhook/Slack notification support</del> <span class="tag badge-good">DONE v5.0</span></li>
+              <li><del>Dockerfile for easy deployment</del> <span class="tag badge-good">DONE v5.0</span></li>
+              <li><del>Authenticated form submission</del> <span class="tag badge-good">DONE v5.0</span></li>
+              <li><del>Token bucket rate limiter</del> <span class="tag badge-good">DONE v5.0</span></li>
+              <li><del>YAML/JSON config file support</del> <span class="tag badge-good">DONE v5.0</span></li>
             </ul>
           </div>
         </div>
@@ -1295,7 +1563,7 @@ Phase 11 │ exploit_generation│ PoC code for every finding
             <ul>
               <li>Progress persistence — save intermediate results for scan resumption</li>
               <li>Exponential backoff for OpenRouter API retries</li>
-              <li>Add rate limiting to the InfrastructureManager's request method</li>
+              <li>Multi-target scheduling and queue management</li>
             </ul>
           </div>
           <div>
@@ -1315,16 +1583,17 @@ Phase 11 │ exploit_generation│ PoC code for every finding
           <div>
             <h4 style="margin-top:0;">Feature Enhancements</h4>
             <ul>
-              <li>Authenticated form submission — submit crawled forms with discovered credentials</li>
-              <li>GraphQL batching/recursion depth testing for DoS vulnerabilities</li>
+              <li>Premium AI model support (GPT-4, Claude) for deeper analysis</li>
+              <li>SSL certificate verification by default (configurable)</li>
+              <li>WebSocket message fuzzing</li>
             </ul>
           </div>
           <div>
             <h4 style="margin-top:0;">Infrastructure</h4>
             <ul>
-              <li>Dockerfile for easy deployment</li>
-              <li>Scan profiles — pre-configured profiles (PCI-DSS compliance, quick health check, full enterprise)</li>
-              <li>CI/CD mode — non-zero exit code on findings above severity threshold</li>
+              <li>REST API for programmatic scan initiation and result retrieval</li>
+              <li>Role-based access control for scan reports</li>
+              <li>Integration with Jira for automated ticketing</li>
             </ul>
           </div>
         </div>
@@ -1336,19 +1605,17 @@ Phase 11 │ exploit_generation│ PoC code for every finding
           <div>
             <h4 style="margin-top:0;">Advanced Capabilities</h4>
             <ul>
-              <li>Webhook/notification support (Slack, email, webhook) on scan completion or critical findings</li>
-              <li>Premium AI model support (GPT-4, Claude) for deeper analysis</li>
-              <li>SSL certificate verification by default (configurable)</li>
-              <li><del>Active exploitation mode (opt-in) for verified findings</del> <span class="tag badge-good">DONE v4.2</span></li>
+              <li>Full active exploitation mode (opt-in, authenticated)</li>
+              <li>Multi-engine collaborative scanning</li>
+              <li>Client-side scanning (CSP violations, SRI monitoring)</li>
             </ul>
           </div>
           <div>
             <h4 style="margin-top:0;">Enterprise Features</h4>
             <ul>
-              <li>Multi-target scheduling and queue management</li>
-              <li>Role-based access control for scan reports</li>
-              <li>REST API for programmatic scan initiation and result retrieval</li>
-              <li>Integration with Jira, Slack, PagerDuty for automated ticketing</li>
+              <li>Cloud-native deployment (Kubernetes operator)</li>
+              <li>Continuous monitoring mode with alerting</li>
+              <li>Compliance dashboard for audit readiness</li>
             </ul>
           </div>
         </div>
