@@ -1,8 +1,5 @@
 import os, sys
 
-from dotenv import load_dotenv, set_key
-load_dotenv()
-
 from cli import RICH_AVAIL, console, Table, Progress, SpinnerColumn, TextColumn
 from core.dependency_manager import ensure_dependencies, ensure_playwright
 
@@ -10,6 +7,16 @@ from core.dependency_manager import ensure_dependencies, ensure_playwright
 def setup_environment():
     if not RICH_AVAIL:
         return True
+
+    with Progress(SpinnerColumn(spinner_name='dots12', style='bright_cyan'),
+                  TextColumn('[bold]{task.description}'),
+                  transient=True, console=console) as p:
+        p.add_task('[cyan]Checking dependencies...', total=None)
+        ensure_dependencies(quiet=True)
+    console.print('[green]  ✓ Dependencies verified[/]')
+
+    from dotenv import load_dotenv, set_key
+    load_dotenv()
 
     env_path = '.env'
     if not os.path.exists(env_path):
@@ -32,13 +39,6 @@ def setup_environment():
             os.environ['OPENROUTER_API_KEY'] = ans.strip()
             api_key = ans.strip()
             console.print('[green]  ✓ API key saved to .env[/]')
-
-    with Progress(SpinnerColumn(spinner_name='dots12', style='bright_cyan'),
-                  TextColumn('[bold]{task.description}'),
-                  transient=True, console=console) as p:
-        p.add_task('[cyan]Checking dependencies...', total=None)
-        ensure_dependencies(quiet=True)
-    console.print('[green]  ✓ Dependencies verified[/]')
 
     try:
         import playwright
