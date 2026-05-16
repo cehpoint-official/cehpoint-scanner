@@ -1,4 +1,4 @@
-import requests, json, re, socket, sys as _sys
+import requests, json, re, socket, sys as _sys, dns.resolver
 from urllib.parse import urlparse
 from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError as _CustTimeErr
 from utils.helpers import safe_tpe
@@ -189,9 +189,78 @@ class AdvancedRecon:
 
         return results[:15]
 
+    def subdomain_takeover_check(self) -> list:
+        takeover_fingerprints = {
+            'AWS S3': ['NoSuchBucket', 'The specified bucket does not exist'],
+            'AWS CloudFront': ['ERROR: The request could not be satisfied', 'BadRequest'],
+            'Azure': ['404 Not Found', 'The web site you are trying to access does not exist'],
+            'GitHub Pages': ['There isn\'t a GitHub Pages site here'],
+            'Heroku': ['No such app', 'Heroku | No such app'],
+            'Vercel': ['The page could not be found', 'NOT_FOUND'],
+            'Tumblr': ['There\'s nothing here'],
+            'Unbounce': ['The page you were looking for doesn\'t exist'],
+            'Surge': ['project not found'],
+            'Bitbucket': ['This page is not found'],
+            'Fastly': ['Fastly error: unknown domain'],
+            'Shopify': ['Sorry, this shop is currently unavailable'],
+            'Cargo': ['404 Not Found'],
+            'Pantheon': ['The gods are wise'],
+            'WordPress': ['Do you want to register'],
+            'Ghost': ['The thing you were looking for is no longer here'],
+        }
+        subdomains = self.certificate_transparency()
+        findings = []
+        def _check(sub):
+            for service, indicators in takeover_fingerprints.items():
+                try:
+                    r = self.session.get(f'http://{sub}', timeout=4, allow_redirects=True)
+                    for ind in indicators:
+                        if ind.lower() in r.text.lower():
+                            return {
+                                'type': 'Subdomain Takeover',
+                                'subdomain': sub,
+                                'service': service,
+                                'severity': 'Critical',
+                                'url': f'http://{sub}',
+                                'evidence': f'{service} takeover: "{ind}" detected',
+                                'remediation': ['Remove DNS CNAME record pointing to external service',
+                                    'Claim the external service resource', 'Use regular health checks for external dependencies'],
+                            }
+                    if r.status_code == 404:
+                        try:
+                            answers = dns.resolver.resolve(sub, 'CNAME')
+                            for ans in answers:
+                                cname = str(ans.target).rstrip('.')
+                                return {
+                                    'type': 'Subdomain Takeover (Potential)',
+                                    'subdomain': sub,
+                                    'service': cname,
+                                    'severity': 'High',
+                                    'url': f'http://{sub}',
+                                    'evidence': f'HTTP 404 with DNS CNAME to {cname}',
+                                    'remediation': ['Review DNS records for dangling references',
+                                        'Remove unused CNAME records'],
+                                }
+                        except:
+                            pass
+                except:
+                    pass
+                return None
+
+        with safe_tpe(max_workers=10) as ex:
+            futs = [ex.submit(_check, s) for s in subdomains]
+            for f in as_completed(futs):
+                try:
+                    r = f.result(timeout=8)
+                    if r:
+                        findings.append(r)
+                except:
+                    pass
+        return findings
+
     def full_advanced_recon(self) -> dict:
-        results = {'ct': [], 'wayback': [], 'dorks': [], 'whois': {}, 'asn': {}, 'buckets': []}
-        ex = ThreadPoolExecutor(max_workers=6)
+        results = {'ct': [], 'wayback': [], 'dorks': [], 'whois': {}, 'asn': {}, 'buckets': [], 'takeovers': []}
+        ex = ThreadPoolExecutor(max_workers=7)
         futs = {
             ex.submit(self.certificate_transparency): 'ct',
             ex.submit(self.wayback_machine): 'wayback',
@@ -199,12 +268,13 @@ class AdvancedRecon:
             ex.submit(self.whois_lookup): 'whois',
             ex.submit(self.asn_discovery): 'asn',
             ex.submit(self.cloud_buckets): 'buckets',
+            ex.submit(self.subdomain_takeover_check): 'takeovers',
         }
         try:
-            for f in as_completed(futs, timeout=25):
+            for f in as_completed(futs, timeout=30):
                 key = futs[f]
                 try:
-                    results[key] = f.result(timeout=5)
+                    results[key] = f.result(timeout=8)
                 except:
                     pass
         except TimeoutError:

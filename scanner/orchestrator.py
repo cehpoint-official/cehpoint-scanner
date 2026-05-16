@@ -21,6 +21,7 @@ from scanner.infrastructure import InfrastructureManager
 from scanner.verifier import FindingVerifier
 from scanner.vulnerability_scanner import VulnerabilityScanner
 from scanner.exploit_validator import ExploitValidator
+from scanner.dependency_scanner import DependencyScanner
 from core.headless_browser import HeadlessBrowser
 
 cvss_calc = CVSS3Calculator()
@@ -144,6 +145,8 @@ class ScanOrchestrator:
                 pass
 
         self._run_phase('injection', self._phase_injection, progress_callback)
+
+        self._run_phase('dependency_scan', self._phase_dependency_scan, progress_callback)
 
         if self.validate:
             self._run_phase('exploit_validation', self._phase_exploit_validation, progress_callback)
@@ -530,6 +533,22 @@ class ScanOrchestrator:
             )
 
         return all_injection_findings
+
+    def _phase_dependency_scan(self) -> list:
+        self.live_detail = 'Scanning dependencies for known vulnerabilities...'
+        import os
+        scan_path = os.getcwd()
+        scanner = DependencyScanner(scan_path)
+        dep_findings = scanner.scan()
+        for f in dep_findings:
+            self._add_finding(
+                f['type'], f['severity'],
+                f['url'], f['description'],
+                f['evidence'],
+                methodology_tags=['OWASP Top 10 A06', 'PCI-DSS 6.2'],
+                extra=f
+            )
+        return dep_findings
 
     def _phase_ai(self):
         if not self.use_ai:
