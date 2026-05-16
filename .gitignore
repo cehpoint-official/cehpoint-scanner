@@ -28,6 +28,7 @@ data/*.db
 data/*.json
 scan_data/
 output/
+.scan_history.json
 
 # IDE
 .idea/
