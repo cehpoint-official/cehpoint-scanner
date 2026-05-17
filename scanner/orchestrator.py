@@ -70,6 +70,16 @@ class ScanOrchestrator:
         self.advanced_recon_data = {}
         self.fuzzer_data = {}
         self.infrastructure = InfrastructureManager({"rate_limit": self.rate_limit})
+        # Install a process-wide rate limiter so every requests.Session
+        # (including the dozens created inside individual scanner modules)
+        # honours --rate-limit, not just traffic that goes through the
+        # InfrastructureManager.
+        if self.rate_limit and self.rate_limit > 0:
+            try:
+                from scanner.infrastructure import enable_global_rate_limit
+                enable_global_rate_limit(self.rate_limit)
+            except Exception:
+                pass
         self.live_detail = 'Initializing...'
         self.live_findings_count = 0
         self.live_last_finding = ''

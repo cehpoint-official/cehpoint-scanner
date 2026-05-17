@@ -76,6 +76,63 @@ class TokenBucket:
         return 0.0
 
 
+# ---------------------------------------------------------------------------
+# Global rate-limit patch
+# ---------------------------------------------------------------------------
+# Every scanner module historically creates its own requests.Session(), so
+# wiring the rate limiter only through InfrastructureManager would leave 95%
+# of scan traffic unthrottled. We monkey-patch requests.Session.send() once
+# at scan start so EVERY session — including the dozens of ad-hoc ones in
+# scanner/* — has to consume a token before each request actually goes out.
+#
+# This is process-wide and intentionally idempotent: enabling twice with the
+# same rate is a no-op; enabling with a new rate updates the live bucket.
+
+_GLOBAL_RATE_BUCKET: Optional["TokenBucket"] = None
+_GLOBAL_PATCH_APPLIED = False
+
+
+def enable_global_rate_limit(rate: float, burst: Optional[float] = None) -> None:
+    """Install a process-wide rate limiter that every requests.Session honours.
+
+    ``rate <= 0`` disables the limiter (no patch applied / live bucket cleared).
+    If ``burst`` is not supplied, it defaults to ``max(rate * 2, 20)`` so brief
+    bursts are absorbed; explicit values are honoured exactly so callers (and
+    tests) can pin a tight bucket.
+    """
+    global _GLOBAL_RATE_BUCKET, _GLOBAL_PATCH_APPLIED
+
+    if rate is None or rate <= 0:
+        _GLOBAL_RATE_BUCKET = None
+        return
+
+    if burst is None:
+        burst_val = int(max(rate * 2, 20))
+    else:
+        burst_val = int(burst)
+    _GLOBAL_RATE_BUCKET = TokenBucket(rate=float(rate), burst=burst_val)
+
+    if _GLOBAL_PATCH_APPLIED:
+        return
+
+    original_send = requests.Session.send
+
+    def _rate_limited_send(self, request, **kwargs):
+        bucket = _GLOBAL_RATE_BUCKET
+        if bucket is not None:
+            bucket.consume(1)
+        return original_send(self, request, **kwargs)
+
+    requests.Session.send = _rate_limited_send  # type: ignore[assignment]
+    _GLOBAL_PATCH_APPLIED = True
+
+
+def disable_global_rate_limit() -> None:
+    """Reset the global bucket so subsequent traffic is unthrottled."""
+    global _GLOBAL_RATE_BUCKET
+    _GLOBAL_RATE_BUCKET = None
+
+
 WAF_BYPASS_CACHE_BUSTERS = [
     "t", "cache", "nocache", "rnd", "_t", "ts", "v", "ver", "rand",
 ]
