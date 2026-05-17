@@ -221,11 +221,11 @@ class FindingVerifier:
         try:
             parsed = urlparse(url)
             base = url.split('?')[0] if '?' in url else url
-            alts = ['| nslookup google.com', '; ping -n 1 127.0.0.1', '& echo RECHECK&']
+            alts = ['| id', '; id', '| nslookup google.com', '; ping -n 1 127.0.0.1', '& echo RECHECK&']
             for p in alts:
                 try:
                     r = self._get(f"{base}?x={p}", timeout=min(self.timeout, 5))
-                    if 'RECHECK' in r.text or 'uid=' in r.text:
+                    if 'RECHECK' in r.text or 'uid=' in r.text or 'address:' in r.text.lower():
                         return self._pass('CMDi confirmed via alt payload', p)
                 except:
                     continue
@@ -449,11 +449,23 @@ class FindingVerifier:
             param = pairs[0][0]
             base = url.split('?')[0]
 
-            second_cmd = ('; echo VERIFIED', '| echo VERIFIED')[0]
-            test_url = f"{base}?{param}={second_cmd}"
-            r = self._get(test_url, timeout=self.timeout)
-            if 'VERIFIED' in r.text:
-                return self._pass('Command injection confirmed', 'VERIFIED output found in response')
+            cmds = [
+                ('; id', 'uid='),
+                ('| id', 'uid='),
+                ('; whoami', 'root'),
+                ('| whoami', 'root'),
+                ('; whoami', 'admin'),
+                ('; echo VERIFIED', 'VERIFIED'),
+                ('| echo VERIFIED', 'VERIFIED'),
+            ]
+            for cmd, check in cmds:
+                try:
+                    test_url = f"{base}?{param}={cmd}"
+                    r = self._get(test_url, timeout=min(self.timeout, 5))
+                    if check in r.text.lower() or check in r.text:
+                        return self._pass('Command injection confirmed', f'OS command "{cmd}" output found in response')
+                except:
+                    continue
             return self._fail('No output-based confirmation')
         except:
             return self._fail('Verification failed')

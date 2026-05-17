@@ -197,43 +197,32 @@ python main.py --interactive
 
 ```
 Phase  1: Reconnaissance        — OSINT, DNS, WHOIS, subdomain enumeration, technology fingerprinting
-Phase  2: Crawling              — Web crawling, form discovery, endpoint extraction, JS file detection,
+Phase  2: AI Guidance           — DeepSeek/Claude AI analyzes recon data to formulate custom attack plans, specific payloads, and priority checks dynamically (The "Krishna Approach")
+Phase  3: Crawling              — Web crawling, form discovery, endpoint extraction, JS file detection,
                                    postMessage listener discovery, web storage analysis
-Phase  3: Network Scan          — Port scan (30+ services), SSL/TLS audit (versions/ciphers/Heartbleed/
+Phase  4: Network Scan          — Port scan (30+ services), SSL/TLS audit (versions/ciphers/Heartbleed/
                                    FREAK/Logjam/DROWN/ROCA/PFS/TLS 1.3/OCSP), DNS security (SPF/DMARC/
                                    DNSSEC), security headers (COOP/COEP/CORP/HSTS/CSP/XCTO/Referrer-Policy/
                                    Permissions-Policy), HTTP/2 h2c downgrade, K8s API + Docker socket
-Phase  4: Advanced Recon        — crt.sh certificate transparency, Google dorking, S3 bucket discovery,
+Phase  5: Advanced Recon        — crt.sh certificate transparency, Google dorking, S3 bucket discovery,
                                    subdomain takeover
-Phase  5: Fuzzing               — Parameter fuzzing, hidden file/directory/backup discovery, WAF detection
-Phase  6: Web Scan              — OWASP Top 10, cache poisoning (unkeyed headers + smuggling), GraphQL
-                                   introspection + DOS, WebSocket discovery + active fuzzing + CSRF, DOM XSS,
-                                   clickjacking, CORS wildcard+credentials, WebDAV, file upload, unnecessary
-                                   HTTP methods, IDOR, mass assignment, SSI injection, config file exposure,
-                                   Firebase/Elasticsearch/S3 probes, version control leakage, SAML/OIDC,
-                                   CORS trust chaining, cloud metadata, container escape, session fixation,
-                                   business logic flaws, param pollution, path traversal (symlink/UNC/overlong),
-                                   deep SSTI (7 syntaxes), admin/actuator/swagger interface discovery,
-                                   padding oracle, deserialization (Java/PHP/Python/.NET/Node.js)
-Phase  7: API Scan              — REST API discovery, BOLA/BLVD, mass assignment, GraphQL DOS (depth/
+Phase  6: Fuzzing               — Parameter fuzzing, hidden file/directory/backup discovery, WAF detection
+Phase  7: Parallel Scanners     — OWASP Top 10, Web Scan, APIs, Auth, XXE, HTTP Smuggling, Padding Oracle, JWT, and Deserialization scanners all execute concurrently for maximum performance.
+Phase  8: API Scan              — REST API discovery, BOLA/BLVD, mass assignment, GraphQL DOS (depth/
                                    aliasing), OpenAPI spec import, gRPC reflection, rate-limit analysis,
                                    auth bypass, parameter tampering
-Phase  8: Auth Scan             — Dedicated JWT scanner (none/HS256/kid/jku/jwk/weak HMAC/JWKS), OAuth2
+Phase  9: Auth Scan             — Dedicated JWT scanner (none/HS256/kid/jku/jwk/weak HMAC/JWKS), OAuth2
                                    redirect_uri bypass (8 variants), SAML XML signature wrapping, OIDC token
                                    injection + issuer confusion, CORS misconfig + trust chaining, session
                                    entropy/fixation, MFA bypass, default credentials (30×6), account
                                    enumeration, password reset flaws, credential stuffing, brute-force
-Phase  9: Injection Testing     — 35+ injection types (SQLi error/union/blind time-based/second-order, XSS,
-                                   SSTI 7 syntaxes, LFI, SSRF, XXE classic/OOB/XInclude/SVG/error-based/SOAP,
-                                   NoSQLi MongoDB/Cassandra/CouchDB, JNDI, DNS rebinding, LDAP, XPath boolean,
-                                   XSLT, EL SpEL/OGNL/MVEL, ORM HQL/Django/ActiveRecord, YAML, CSV, OData,
-                                   Prototype Pollution, CRLF, HTTP smuggling CL.TE/TE.CL/TE.TE/h2c, SSI)
-Phase 10: OAST Callback          — Blind XXE/SSRF detection via interact.sh out-of-band callbacks (async
+Phase 10: Intelligent Injection — 35+ injection types executed alongside AI-generated surgical payloads tailored specifically to the target's technology stack.
+Phase 11: OAST Callback         — Blind XXE/SSRF detection via interact.sh out-of-band callbacks (async
                                    polling, 45s timeout, HTTP + DNS callback patterns)
-Phase 11: Exploit Validation    — Safe payload execution + multi-method verification: SSTI arithmetic/
+Phase 12: Exploit Validation    — Safe payload execution + multi-method verification: SSTI arithmetic/
                                    blind/time-delay, race 20-parallel, JWT none/HS256/kid, SSRF OOB, blind
                                    SQLi timing statistics, retry wrappers, PoC generation
-Phase 12: AI Analysis           — Attack chain chaining, prioritization, false-positive detection, CVSS
+Phase 13: AI Reporting          — Attack chain chaining, prioritization, false-positive detection, CVSS
                                    adjustment, business impact quantification, compliance mapping
 ```
 

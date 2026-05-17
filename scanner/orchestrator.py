@@ -138,20 +138,43 @@ class ScanOrchestrator:
 
         self._run_phase('fuzzing', self._phase_fuzzing, progress_callback)
 
+        ai_guidance = {}
+        if self.use_ai:
+            self.live_detail = 'Consulting AI for intelligent scan guidance...'
+            try:
+                ai = SuperpowerAI()
+                recon_summary = {
+                    'ip': self.network_data.get('ip'),
+                    'ports': [p.get('port') for p in self.network_data.get('ports', [])],
+                    'technologies': [t.get('name') for t in self.recon_data.get('technologies', [])]
+                }
+                ai_guidance = ai.intelligent_scan_guidance(self.target_url, recon_summary)
+                if 'priority_checks' in ai_guidance:
+                    self.live_detail = f"AI prioritized: {', '.join(ai_guidance.get('priority_checks', [])[:3])}"
+            except Exception as e:
+                self.live_detail = 'AI guidance failed, proceeding with standard methodology.'
+
         parallel_group_2 = [
             ('web_scan', self._phase_web_scan),
             ('owasp_scan', self._phase_owasp),
             ('api_scan', self._phase_api),
             ('auth_scan', self._phase_auth),
+            ('xxe_scan', self._phase_xxe),
+            ('smuggling_scan', self._phase_smuggling),
+            ('oracle_scan', self._phase_oracle),
+            ('jwt_scan', self._phase_jwt),
+            ('deserialization_scan', self._phase_deserialization),
         ]
-        with ThreadPoolExecutor(max_workers=4) as pex2:
+        with ThreadPoolExecutor(max_workers=6) as pex2:
             pfuts2 = {}
             for pname, pfunc in parallel_group_2:
                 pfuts2[pex2.submit(self._run_phase_wrapper, pname, pfunc, progress_callback)] = pname
             for pf in as_completed(pfuts2):
                 pass
 
-        self._run_phase('injection', self._phase_injection, progress_callback)
+        self.live_detail = 'Starting injection testing...'
+        injection_payloads = ai_guidance.get('custom_payloads', [])
+        self._run_phase('injection', lambda: self._phase_injection(injection_payloads), progress_callback)
 
         self._run_phase('dependency_scan', self._phase_dependency_scan, progress_callback)
 
@@ -359,31 +382,43 @@ class ScanOrchestrator:
         all_findings = []
         self.live_detail = 'Checking security headers...'
         self._check_security_headers_basic()
-        
-        self.live_detail = 'Running specialized web scanners (XXE, Smuggling, Padding Oracle)...'
+        return all_findings
+
+    def _phase_xxe(self) -> list:
+        self.live_detail = 'Running specialized web scanners (XXE)...'
         try:
             xxe = XXEScanner(self.target_url, timeout=self.timeout)
-            all_findings.extend(xxe.scan())
-        except Exception as e: pass
-        
+            findings = xxe.scan()
+            for f in findings:
+                self._add_finding(f.get('type', 'XXE'), f.get('severity', 'High'),
+                    f.get('url', self.target_url), f.get('evidence', '')[:200],
+                    f.get('evidence', '')[:500], extra=f)
+            return findings
+        except: return []
+
+    def _phase_smuggling(self) -> list:
+        self.live_detail = 'Running specialized web scanners (HTTP Smuggling)...'
         try:
             smuggling = HttpSmugglingScanner(self.target_url, timeout=self.timeout)
-            all_findings.extend(smuggling.scan())
-        except Exception as e: pass
+            findings = smuggling.scan()
+            for f in findings:
+                self._add_finding(f.get('type', 'HTTP Smuggling'), f.get('severity', 'High'),
+                    f.get('url', self.target_url), f.get('evidence', '')[:200],
+                    f.get('evidence', '')[:500], extra=f)
+            return findings
+        except: return []
 
+    def _phase_oracle(self) -> list:
+        self.live_detail = 'Running specialized web scanners (Padding Oracle)...'
         try:
             oracle = PaddingOracleScanner(self.target_url, timeout=self.timeout)
-            all_findings.extend(oracle.scan())
-        except Exception as e: pass
-
-        for f in all_findings:
-            self._add_finding(
-                f.get('type', 'Unknown'), f.get('severity', 'Medium'),
-                f.get('url', self.target_url), f.get('evidence', '')[:200],
-                f.get('evidence', '')[:500], extra=f
-            )
-
-        return all_findings
+            findings = oracle.scan()
+            for f in findings:
+                self._add_finding(f.get('type', 'Padding Oracle'), f.get('severity', 'High'),
+                    f.get('url', self.target_url), f.get('evidence', '')[:200],
+                    f.get('evidence', '')[:500], extra=f)
+            return findings
+        except: return []
 
     def _check_security_headers_basic(self):
         try:
@@ -498,10 +533,29 @@ class ScanOrchestrator:
         auth = AuthSecurityScanner(self.target_url, timeout=self.timeout)
         findings = auth.full_auth_scan()
         
+    def _phase_jwt(self) -> list:
+        self.live_detail = 'Running specialized web scanners (JWT)...'
         try:
             jwt_scanner = JWTScanner(self.target_url, timeout=self.timeout)
-            findings.extend(jwt_scanner.scan())
-        except Exception as e: pass
+            findings = jwt_scanner.scan()
+            for f in findings:
+                self._add_finding(f.get('type', 'JWT Security'), f.get('severity', 'Medium'),
+                    f.get('url', self.target_url), f.get('evidence', '')[:200],
+                    f.get('evidence', '')[:500], extra=f)
+            return findings
+        except: return []
+
+    def _phase_deserialization(self) -> list:
+        self.live_detail = 'Running specialized web scanners (Deserialization)...'
+        try:
+            deser = DeserializationScanner(self.target_url, timeout=self.timeout)
+            findings = deser.scan()
+            for f in findings:
+                self._add_finding(f.get('type', 'Deserialization'), f.get('severity', 'Critical'),
+                    f.get('url', self.target_url), f.get('evidence', '')[:200],
+                    f.get('evidence', '')[:500], extra=f)
+            return findings
+        except: return []
 
         for f in findings:
             sev = f.get('severity', 'Medium')
@@ -514,7 +568,7 @@ class ScanOrchestrator:
             )
         return findings
 
-    def _phase_injection(self) -> list:
+    def _phase_injection(self, custom_payloads=None) -> list:
         self.live_detail = 'Preparing injection test URLs...'
         test_urls = [self.target_url]
 
@@ -528,6 +582,10 @@ class ScanOrchestrator:
                          'redirect', 'next', 'cmd', 'host', 'template', 'view']
 
         engine = InjectionEngine(self.target_url, timeout=min(self.timeout, 6))
+        
+        if custom_payloads:
+            engine.custom_payloads = custom_payloads
+            
         all_injection_findings = []
 
         max_urls = 3 if not self.deep_scan else 8
@@ -573,19 +631,6 @@ class ScanOrchestrator:
                 extra=f,
                 methodology_tags=['OWASP Top 10', 'OWASP ASVS', 'OWASP WSTG', 'NIST SP 800-115', 'PTES']
             )
-
-        self.live_detail = 'Testing specialized injection (Deserialization)...'
-        try:
-            deser = DeserializationScanner(self.target_url, timeout=self.timeout)
-            deser_findings = deser.scan()
-            all_injection_findings.extend(deser_findings)
-            for f in deser_findings:
-                self._add_finding(
-                    f.get('type', 'Deserialization'), f.get('severity', 'Critical'),
-                    f.get('url', self.target_url), f.get('evidence', '')[:200],
-                    f.get('evidence', '')[:500], extra=f
-                )
-        except Exception as e: pass
 
         return all_injection_findings
 
