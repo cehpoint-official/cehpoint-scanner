@@ -8,7 +8,7 @@ from scanner.orchestrator import ScanOrchestrator
 
 
 def scan_target_rich(target_url, use_ai, deep_scan, output_dir, methodology,
-                     cookie=None, auth_header=None, validate=False, headless=False,
+                     cookie=None, auth_header=None, validate=True, headless=True,
                      proxy=None, username=None, password=None):
     from dotenv import load_dotenv
     load_dotenv()
@@ -147,8 +147,8 @@ def results_from_error(orchestrator, target_url, status):
     }
 
 
-def scan_target(target_url, use_ai=True, deep_scan=False, output_dir=None, methodology='all',
-                cookie=None, auth_header=None, validate=False, headless=False,
+def scan_target(target_url, use_ai=True, deep_scan=True, output_dir=None, methodology='all',
+                cookie=None, auth_header=None, validate=True, headless=True,
                 proxy=None, username=None, password=None):
     if username and password:
         from scanner.form_authenticator import FormAuthenticator

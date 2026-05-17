@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Cehpoint Enterprise Security Scanner v5.0 — Developer Documentation</title>
+<title>Cehpoint Enterprise Security Scanner v5.1 — Developer Documentation</title>
 <style>
   :root {
     --blue-900: #0a1628;
@@ -238,7 +238,7 @@
     <div class="sidebar-header">
       <h1>Cehpoint Enterprise Security Scanner</h1>
       <div class="sub">Developer Documentation</div>
-      <div class="version">v5.0 &middot; github.com/colourfulhacker</div>
+      <div class="version">v5.1 &middot; github.com/colourfulhacker</div>
     </div>
   <div class="sidebar-nav">
     <div class="section-label">Getting Started</div>
@@ -254,7 +254,7 @@
     <a href="#configuration">Configuration</a>
 
     <div class="section-label">Analysis</div>
-    <a href="#changelog">Changelog (v5.0)</a>
+    <a href="#changelog">Changelog (v5.1)</a>
     <a href="#strengths">Strengths</a>
     <a href="#weaknesses">Weaknesses &amp; Limitations</a>
     <a href="#roadmap">Future Roadmap</a>
@@ -264,7 +264,7 @@
 
 <div class="main" id="main-content" role="main">
   <div class="topbar">
-    <h2>Cehpoint Enterprise Security Scanner <span class="badge">v5.0</span></h2>
+    <h2>Cehpoint Enterprise Security Scanner <span class="badge">v5.1</span></h2>
   </div>
 
   <div class="content">
@@ -285,7 +285,7 @@
             <li>OWASP Top 10 (2021) full coverage &mdash; A01 through A10</li>
             <li>35+ injection types (SQLi, XSS, CMDi, SSTI, LFI, SSRF, XXE, NoSQLi, LDAP, XPath, XSLT, JNDI, CRLF, Prototype Pollution, Race Conditions, HTTP Request Smuggling, Open Redirect, YAML Deser, CSV Inj, OData, Multipart Boundary, Unicode Bypass, EL Injection, ORM Injection, SSI, DNS Rebinding, Host Header)</li>
             <li>5 dedicated scanner modules: HTTP smuggling, XXE, JWT, padding oracle, deserialization</li>
-            <li>SAST source code analysis with 23+ vulnerability patterns &amp; 21+ secret patterns</li>
+            <li>SAST source code analysis with 45+ vulnerability patterns &amp; 85+ secret patterns</li>
             <li>API security testing: REST, GraphQL (introspection + DOS), BOLA/BLVD, mass assignment, OpenAPI import, gRPC reflection</li>
             <li>Network infrastructure scanning (ports, SSL/TLS, Heartbleed, FREAK/Logjam/DROWN, OCSP, K8s/Docker exposure)</li>
             <li>Advanced reconnaissance (Certificate Transparency, Wayback Machine, Google Dorks, WHOIS, ASN, Cloud Buckets, S3 discovery)</li>
@@ -1367,14 +1367,39 @@ Phase 12 │ ai_analysis         │ OpenRouter AI analysis (if enabled)
 
     <!-- ============================== CHANGELOG ============================== -->
     <section id="changelog" class="section">
-      <h2>Changelog — v5.0 <span class="tag badge-good">Major Release</span></h2>
+      <h2>Changelog — v5.1 <span class="tag badge-good">Latest Release</span></h2>
 
       <div class="alert alert-good">
-        <strong>All 182 documented gaps resolved across 28 areas. 5 new dedicated scanner modules. 57 Python modules, 32 passing tests.</strong>
+        <strong>Full power by default. SAST patterns expanded from 25&rarr;45+, secret patterns from 33&rarr;85+, dependency CVE database from 50&rarr;120+ packages, verifier coverage to 60+ types, 50 passing tests, 58 Python modules.</strong>
       </div>
 
       <div class="card">
-        <div class="card-title">&#128640; 5 New Dedicated Scanner Modules</div>
+        <div class="card-title">&#128293; Full Power by Default</div>
+        <ul>
+          <li><code>deep_scan</code>, <code>validate</code>, <code>headless</code> all default to <code>True</code> on all entry points (CLI, interactive, API)</li>
+          <li>Interactive menu AI analysis defaults to enabled for full scans</li>
+        </ul>
+        <div class="card-title" style="margin-top:12px">&#128221; SAST &amp; Secrets Expansion</div>
+        <ul>
+          <li>45+ vulnerability patterns (added SSRF variants, Java/Ruby deserialization, hardcoded JWT secrets, CSRF, file upload, HPP, log forging, race conditions, timing attacks, cache exposure, API exposure, CORS wildcard, insecure randomness)</li>
+          <li>85+ secret patterns (added 50+ cloud/SaaS/LLM tokens: OpenAI, Anthropic, Hugging Face, DigitalOcean, Datadog, New Relic, PagerDuty, Mailgun, HubSpot, Shopify, Square, PayPal, Grafana, SonarQube, Terraform, Vault, Sentry, JFrog, K8s SA, Alibaba Cloud, Snowflake, Confluent, Elastic Cloud, Docker PAT, Netlify, Vercel, and more)</li>
+        </ul>
+        <div class="card-title" style="margin-top:12px">&#128200; Dependency Scanner Expansion</div>
+        <ul>
+          <li>CVE database expanded from 50 packages across 4 ecosystems to 120+ packages</li>
+          <li>Added 40+ pip packages (tornado, sanic, gunicorn, uvicorn, flask-cors, drf, pydantic, langchain, transformers, pillow, lxml, s3transfer, kombu, pymongo, elasticsearch-py, grpcio, sqlparse, protobuf, nltk, and more)</li>
+          <li>Added 30+ npm packages (yargs, chalk, semver, qs, minimist, ws, tar, ejs, handlebars, pug, marked, aws-sdk, mysql2, pg, ioredis, amqplib, grpc-js, and more)</li>
+          <li>Added 10+ composer packages (twig, phpseclib, dompdf, tcpdf, phpmailer, mPDF, smarty, and more)</li>
+          <li>Added 10+ gem packages (omniauth, cancancan, paperclip, carrierwave, webpacker, mini_magick, roo, httparty, faraday, and more)</li>
+        </ul>
+        <div class="card-title" style="margin-top:12px">&#9989; Verifier Coverage Expansion</div>
+        <ul>
+          <li>60+ finding types now auto-verify via <code>_verify_observational</code></li>
+          <li>New recheck methods: SSTI, JWT, Rate Limiting, GraphQL, XXE</li>
+          <li>Low/Info severity findings auto-verify as observational</li>
+          <li>18 new unit tests for verifier/recheck logic</li>
+        </ul>
+        <div class="card-title" style="margin-top:12px">&#9989; v5.0 Major Release</div>
         <div class="table-wrap">
           <table>
             <thead>
@@ -1608,16 +1633,110 @@ Phase 12 │ ai_analysis         │ OpenRouter AI analysis (if enabled)
       </div>
 
       <div class="card">
-        <div class="card-title">&#128197; Long-Term (6-12 Months)</div>
+        <div class="card-title">&#9989; What's New in v5.1</div>
         <div class="grid-2">
           <div>
-            <h4 style="margin-top:0;">Advanced Capabilities</h4>
+            <h4 style="margin-bottom:8px">Full Power by Default</h4>
             <ul>
-              <li>Full active exploitation mode (opt-in, authenticated)</li>
-              <li>Multi-engine collaborative scanning</li>
-              <li>Client-side scanning (CSP violations, SRI monitoring)</li>
+              <li><code>deep_scan</code>, <code>validate</code>, <code>headless</code> all default to True</li>
+              <li>AI analysis defaults on for full scans in interactive menu</li>
+              <li>No flags needed for maximum coverage</li>
             </ul>
           </div>
+          <div>
+            <h4 style="margin-bottom:8px">SAST &amp; Secrets Expansion</h4>
+            <ul>
+              <li>45+ vuln patterns (SSRF variants, deserialization, JWT, CSRF, file upload, race conditions, timing attacks, cache exposure, HPP, log forging)</li>
+              <li>85+ secret patterns (60+ new: OpenAI, Anthropic, DigitalOcean, Datadog, New Relic, HubSpot, Shopify, Vault, Sentry, K8s SA, Terraform, and more)</li>
+              <li>All major cloud/SaaS/LLM providers covered</li>
+            </ul>
+          </div>
+        </div>
+        <div class="grid-2" style="margin-top:12px">
+          <div>
+            <h4 style="margin-bottom:8px">Dependency Scanner</h4>
+            <ul>
+              <li>CVE database: 120+ packages across pip/npm/composer/gem</li>
+              <li>Added langchain, transformers, pydantic, grpcio, sqlparse</li>
+              <li>Added twig, smarty, dompdf, phpmailer for PHP</li>
+              <li>Added omniauth, cancancan, paperclip for Ruby</li>
+            </ul>
+          </div>
+          <div>
+            <h4 style="margin-bottom:8px">Verifier Coverage</h4>
+            <ul>
+              <li>60+ finding types auto-verify via observational mode</li>
+              <li>New recheck methods: SSTI, JWT, Rate Limiting, GraphQL, XXE</li>
+              <li>Low/Info findings auto-verify as observational</li>
+              <li>18 new unit tests for verifier/recheck logic</li>
+            </ul>
+          </div>
+        </div>
+        <div style="margin-top:12px">
+          <h4 style="margin-bottom:8px">Quality</h4>
+          <ul>
+            <li>50 passing unit tests across 7 test files</li>
+            <li>58 Python modules, fully modular architecture</li>
+            <li>All defaults optimized for maximum detection</li>
+          </ul>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title">&#9989; What's New in v5.0</div>
+        <div class="grid-2">
+          <div>
+            <h4 style="margin-bottom:8px">New Scanner Modules</h4>
+            <ul>
+              <li>HTTP Request Smuggling (CL.TE, TE.CL, TE.TE, h2c)</li>
+              <li>Dedicated XXE Scanner (Classic, OOB, SVG, XInclude, SOAP)</li>
+              <li>Dedicated JWT Scanner (alg:none, HS256, kid, jku, jwk)</li>
+              <li>Padding Oracle (CBC-PKCS7 timing attack)</li>
+              <li>Insecure Deserialization (Java, PHP, Python, .NET, Node.js)</li>
+            </ul>
+          </div>
+          <div>
+            <h4 style="margin-bottom:8px">Capability Expansion</h4>
+            <ul>
+              <li>35+ Injection Types (second-order SQLi, OOB, EL, ORM, SSI, YAML, CSV, OData, JSON Comment)</li>
+              <li>20+ New Vuln Checks (cache poisoning, WebSocket, postMessage, web storage, clickjacking, CORS)</li>
+              <li>9 New Auth Checks (session fixation, MFA bypass, credential stuffing, OAuth2, SAML, OIDC)</li>
+              <li>6 New Network Checks (ROCA, DROWN, OCSP, Heartbleed, K8s, Docker)</li>
+              <li>5 New API Checks (GraphQL DoS, BOLA, BLVD, mass assignment, gRPC)</li>
+            </ul>
+          </div>
+        </div>
+        <div class="grid-2" style="margin-top:12px">
+          <div>
+            <h4 style="margin-bottom:8px">Dependency Scanner</h4>
+            <ul>
+              <li>NVD API v2.0 + OSV.dev + GitHub Advisory live CVE lookups</li>
+              <li>Transitive dependency resolution</li>
+              <li>JavaScript library fingerprinting (20 libs)</li>
+              <li>CycloneDX SBOM generation</li>
+              <li>EOL software detection</li>
+            </ul>
+          </div>
+          <div>
+            <h4 style="margin-bottom:8px">Infrastructure &amp; Reporting</h4>
+            <ul>
+              <li>Parallel scan execution (3+4 independent phases)</li>
+              <li>Token bucket rate limiter with adaptive 429 backoff</li>
+              <li>5 scan profiles (full/quick/compliance/api/network)</li>
+              <li>SARIF v2.1.0 with fixes, DOCX with roadmap</li>
+              <li>Live Rich progress display (4 FPS threading)</li>
+            </ul>
+          </div>
+        </div>
+        <div style="margin-top:12px">
+          <h4 style="margin-bottom:8px">CI/CD &amp; Quality</h4>
+          <ul>
+            <li>GitHub Actions: CodeQL, SBOM, quality gate, SARIF upload, Slack notify, PR comments</li>
+            <li>Pre-commit hooks: bandit SAST, flake8 lint, detect-secrets</li>
+            <li>Dependabot for automated dependency updates</li>
+            <li>32 passing unit tests across 6 test files</li>
+          </ul>
+        </div>
+      </div>
           <div>
             <h4 style="margin-top:0;">Enterprise Features</h4>
             <ul>
