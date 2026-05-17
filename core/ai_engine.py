@@ -22,11 +22,10 @@ class SuperpowerAI:
 
     def _discover_models(self):
         return [
-            'deepseek/deepseek-v4-flash:free',
-            'minimax/minimax-m2.5:free',
+            'anthropic/claude-haiku-4.5',
             'deepseek/deepseek-chat',
+            'meta-llama/llama-3.3-70b-instruct:free',
             'openrouter/auto:free',
-            'z-ai/glm-4.5-air:free',
             'openrouter/free',
         ]
 
@@ -76,7 +75,7 @@ Respond with valid JSON ONLY, no markdown."""
 
     def _query_llm(self, prompt: str) -> dict:
         data = {
-            'model': 'deepseek/deepseek-v4-flash:free',
+            'model': 'anthropic/claude-haiku-4.5',
             'messages': [
                 {'role': 'system', 'content': 'You are an expert penetration tester. Respond with valid JSON only.'},
                 {'role': 'user', 'content': prompt}
@@ -124,6 +123,11 @@ Respond with valid JSON ONLY, no markdown."""
     def _fallback_analysis(self, findings):
         critical = [f for f in findings if f.get('severity') == 'Critical']
         high = [f for f in findings if f.get('severity') == 'High']
+        
+        # Calculate dynamic cost based on severity instead of static $500K-$2M
+        estimated_cost = (len(critical) * 50000) + (len(high) * 10000)
+        cost_str = f"${estimated_cost:,}" if estimated_cost > 0 else "None"
+
         summary_parts = []
         if critical:
             summary_parts.append(f"{len(critical)} critical severity vulnerabilities identified requiring immediate attention")
@@ -134,20 +138,20 @@ Respond with valid JSON ONLY, no markdown."""
 
         return {
             'summary': '. '.join(summary_parts) + '.',
-            'attack_path': 'Chain critical injection vulnerabilities with authentication bypass for maximum impact. Start with SQL injection to extract credentials, then use session hijacking for lateral movement.',
+            'attack_path': 'Identify and chain highest severity vulnerabilities dynamically based on findings.',
             'priority_order': list(range(min(len(findings), 10))),
             'recommendations': [
-                'Patch all critical and high severity findings immediately',
-                'Implement Web Application Firewall (WAF) with OWASP CRS rules',
-                'Conduct manual penetration test to validate automated findings',
-                'Implement security headers (CSP, HSTS, X-Frame-Options)',
-                'Deploy runtime application self-protection (RASP)',
+                'Patch identified critical vulnerabilities immediately',
+                'Review and apply fixes for high severity issues within 30 days',
+                'Implement robust input validation and output encoding',
+                'Enforce Principle of Least Privilege (PoLP)',
+                'Regularly scan and update dependencies'
             ],
-            'exploit_strategy': 'Use automated exploitation framework to validate each finding. Combine with privilege escalation techniques for maximum impact assessment.',
-            'business_impact': 'Estimated potential loss: $500,000 - $2,000,000 based on data breach statistics for similar vulnerabilities',
-            'compliance_issues': ['PCI-DSS 6.5', 'GDPR Article 32', 'NIST SP 800-53'],
+            'exploit_strategy': 'Validate findings using deterministic exploit payloads relevant to the vulnerability class.',
+            'business_impact': f'Estimated potential remediation and incident cost: {cost_str}',
+            'compliance_issues': ['General Data Protection Best Practices'],
             'false_positives': [],
-            'ai_source': 'fallback_engine',
+            'ai_source': 'deterministic_fallback_engine',
         }
 
     def generate_exploit_payload(self, vuln_type: str, target_url: str, param: str = '') -> str:
