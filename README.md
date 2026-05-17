@@ -2,15 +2,15 @@
 
 **Enterprise-Grade Autonomous Penetration Testing Platform**
 
-[![Version](https://img.shields.io/badge/version-5.0-blue.svg)]()
+[![Version](https://img.shields.io/badge/version-5.1-blue.svg)]()
 [![Python](https://img.shields.io/badge/python-3.9%2B-green.svg)]()
 [![License](https://img.shields.io/badge/license-MIT-orange.svg)]()
 [![OWASP](https://img.shields.io/badge/OWASP-Top%2010%20%7C%20ASVS%20%7C%20WSTG-red)]()
-[![Tests](https://img.shields.io/badge/tests-32%20passing-brightgreen)]()
+[![Tests](https://img.shields.io/badge/tests-50%20passing-brightgreen)]()
 
-A 12-phase autonomous security auditor covering **web applications, APIs, networks, source code, and cloud infrastructure** — featuring active exploit validation, headless browser JS rendering, AI-powered analysis, **65+ vulnerability classes**, **57 Python modules**, and **32 passing unit tests**.
+A 12-phase autonomous security auditor covering **web applications, APIs, networks, source code, and cloud infrastructure** — featuring active exploit validation, headless browser JS rendering, AI-powered analysis, **65+ vulnerability classes**, **58 Python modules**, and **50 passing unit tests**.
 
-> **v5.0 Milestone** — All 182 documented gaps resolved across injection, auth, network, API, infrastructure, reporting, CI/CD, and test modules. 5 new dedicated scanner modules for HTTP smuggling, XXE, JWT, padding oracle, and deserialization. Full gap analysis at `comprehensive_gap_analysis.json`.
+> **v5.1** — Full power by default: `deep_scan=True`, `validate=True`, `headless=True` on all entry points. SAST patterns expanded from 25→45+ (added SSRF, deserialization, JWT secrets, CSRF, file upload, HPP, log forging, race conditions, timing attacks, cache exposure, API exposure, CORS, random). Secret patterns expanded from 33→85+ (added 50+ SaaS/cloud/LLM provider tokens: OpenAI, Anthropic, DigitalOcean, Datadog, New Relic, PagerDuty, Mailgun, Mailchimp, HubSpot, Shopify, Square, PayPal, Grafana, SonarQube, Terraform, Vault, Rollbar, Sentry, JFrog, Docker PAT, Netlify, Vercel, K8s SA, Alibaba Cloud, Cohere, Hugging Face, Mapbox, Contentful, Algolia, Auth0, Salesforce, Zendesk, Confluent, Snowflake, SumoLogic, Elastic Cloud, Logz.io, GoCardless, Sauce Labs, BrowserStack). Dependency CVE database expanded from 50→120+ packages across pip/npm/composer/gem ecosystems. Verifier coverage expanded to 60+ types with new recheck methods (SSTI, JWT, Rate Limiting, GraphQL, XXE). New test suite for verifier/recheck logic (18 new tests). Full power defaults across CLI (`--deep`, `--validate`, `--headless` all `True`) and interactive menu (AI analysis defaults on for full scans).
 
 ---
 
@@ -22,7 +22,7 @@ A 12-phase autonomous security auditor covering **web applications, APIs, networ
 - **API Security** — REST endpoint discovery, GraphQL introspection (full schema query) + DOS resistance (deep query/aliasing abuse), auth bypass testing, rate-limit analysis, OAuth2 flow discovery, OIDC configuration leak, BOLA/BLVD (Broken Object/Function Level Authorization), mass assignment/auto-binding, gRPC reflection probing, OpenAPI/Swagger spec import
 - **Authentication Auditing** — JWT scanning (dedicated module): `alg:none`, RS256→HS256 key confusion, `kid` SQLi + path traversal, `jku`/`jwk` header injection, weak HMAC brute-force (10 secrets), JWKS extraction from `/.well-known/jwks.json`. OAuth2 redirect_uri bypass (8 variants), SAML XML signature wrapping, OIDC token injection + issuer confusion, CORS analysis + trust chaining + wildcard+credentials detection, session fingerprinting + entropy analysis + fixation, MFA bypass (null OTP/backdoor codes/replay), default credential dictionary (30 pairs × 6 endpoints), credential stuffing (HIBP), account enumeration (timing differential), password reset token prediction, brute-force detection, form-based login with CSRF extraction
 - **Network Scanning** — Port scan (30+ services), SSL/TLS cipher audit (PFS enforcement, TLS 1.3 check, weak version detection, weak cipher suite enumeration), ROCA vulnerability (CVE-2017-15361), DROWN attack (SSLv2 probe), Heartbleed (CVE-2014-0160 raw TLS heartbeat), FREAK/Logjam legacy crypto attacks, OCSP stapling + CRL revocation, K8s API server anonymous auth testing, Docker TCP socket exposure (2375/2376), DNS security (SPF, DMARC, DNSSEC), security headers audit (COOP/COEP/CORP/HSTS/CSP/XCTO/Referrer-Policy/Permissions-Policy), HTTP/2 h2c downgrade
-- **SAST Source Code Scan** — 10+ vulnerability patterns, 21+ secret patterns, SARIF output
+- **SAST Source Code Scan** — 45+ vulnerability patterns (SQLi, XSS, CMDi, SSTI, LFI, SSRF, deserialization, JWT secrets, CSRF, CORS, file upload, HPP, log forging, race conditions, timing attacks, cache exposure, API exposure, insecure randomness, insecure crypto, weak TLS, mass assignment, open redirect, XXE, LDAP, NoSQLi, prototype pollution, debug endpoints, hardcoded creds, session misconfig, CRLF, ReDoS), **85+ secret patterns** (all major cloud/SaaS providers, LLM APIs, CI/CD tools, monitoring services, payment gateways, database URIs), SARIF output
 - **Cache Poisoning / Web Cache Deception** — Unkeyed header injection (`X-Forwarded-Host`, `X-Original-URL`), `X-Cache`/`CF-Cache-Status`/`Age` header analysis, reflected XSS in cacheable query params, cache poisoning via HTTP request smuggling
 - **WebSocket Discovery + Active Fuzzing** — Passive detection of `ws://`/`wss://` endpoints in crawled HTML/JS; active injection (XSS/GraphQL/LFI/SQLi), auth-requirement verification, CSRF-on-upgrade testing
 - **Dependency Scanning** — Parses `requirements.txt`/`package.json`/`composer.json`/`Gemfile` + lock files; live CVE lookup via NVD API v2.0 + OSV.dev + GitHub Advisory fallback; transitive dependency resolution (pipdeptree → pip show, npm ls); JavaScript library fingerprinting (20 libs: jQuery/Angular/React/Bootstrap/Lodash/Vue/Moment/D3/Chart.js/Handlebars/Express/Axios/Socket.IO/Webpack/Babel/Next.js/Passport/jsonwebtoken/Helmet/Sharp) with known vuln matching; CycloneDX SBOM generation; EOL software detection (PHP/Python/Node/MySQL/WordPress)
@@ -358,14 +358,15 @@ main.py                             120 lines — thin entry point (imports + ma
 │   └── sarif_exporter.py           SARIF v2.1.0 full spec (provenance/baseline/artifact/
 │                                    codeFlow/fixes) for GitHub Advanced Security + CI/CD
 │
-├── tests/                          # Test infrastructure (32 tests)
+├── tests/                          # Test infrastructure (50 tests)
 │   ├── conftest.py                 Pytest fixtures (sample findings, mock response)
 │   ├── test_helpers.py             URL validation, severity enum, thread pool
 │   ├── test_main.py                CLI parser flags (positional, defaults, flags)
 │   ├── test_report_generator.py    SARIF export, HTML report, CSV export
 │   ├── test_vulnerability_scanner.py  Constructor + config
 │   ├── test_injection_engine.py    Init, build_url, param extraction
-│   └── test_infrastructure.py      Token bucket + infrastructure manager
+│   ├── test_infrastructure.py      Token bucket + infrastructure manager
+│   └── test_verifier.py            Verifier: observational, recheck, pass/fail, type-specific
 │
 ├── utils/
 │   └── helpers.py                  URL validation, VulnSeverity enum, safe_tpe,
@@ -442,10 +443,10 @@ All Python dependencies (`requests`, `dnspython`, `playwright`, `websockets`, `p
 
 ```bash
 pip install pytest
-python -m pytest tests/ -v    # 32 tests
+python -m pytest tests/ -v    # 50 tests
 ```
 
-The test suite covers: URL validation, severity enum, thread pool safety, CLI argument parsing, SARIF export, HTML report generation, CSV export, scanner initialization, token bucket rate limiting, and infrastructure manager.
+The test suite covers: URL validation, severity enum, thread pool safety, CLI argument parsing, SARIF export, HTML report generation, CSV export, scanner initialization, token bucket rate limiting, infrastructure manager, and verifier/recheck logic (observational auto-verify, severity-based auto-verify, type-specific verifier dispatch).
 
 ---
 

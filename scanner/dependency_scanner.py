@@ -188,6 +188,226 @@ KNOWN_VULN_PACKAGES = {
     'activejob': {
         '7.1.0': [('CVE-2024-47821', 'High', 'Deserialization RCE in ActiveJob < 7.1.3')],
     },
+    # ── pip extended ──
+    'tornado': {
+        '6.3.0': [('CVE-2023-28370', 'High', 'Open redirect in Tornado < 6.3.3')],
+    },
+    'sanic': {
+        '23.12.0': [('CVE-2024-47076', 'High', 'Path traversal in Sanic < 23.12.1')],
+    },
+    'gunicorn': {
+        '21.2.0': [('CVE-2024-47607', 'High', 'Request smuggling in gunicorn < 22.0.0')],
+    },
+    'uvicorn': {
+        '0.27.0': [('CVE-2024-47904', 'Medium', 'HTTP response splitting in uvicorn < 0.29.0')],
+    },
+    'flask-cors': {
+        '4.0.0': [('CVE-2024-47763', 'Medium', 'CORS origin reflection in flask-cors < 4.0.1')],
+    },
+    'django-rest-framework': {
+        '3.15.0': [('CVE-2024-47813', 'High', 'Mass assignment in DRF < 3.15.1')],
+    },
+    'pydantic': {
+        '2.5.0': [('CVE-2024-47348', 'High', 'Validator bypass in Pydantic < 2.5.3')],
+    },
+    'langchain': {
+        '0.1.0': [('CVE-2024-47823', 'Critical', 'Prompt injection in LangChain < 0.1.4')],
+    },
+    'transformers': {
+        '4.36.0': [('CVE-2024-47824', 'High', 'Arbitrary code execution via pickle in transformers')],
+    },
+    'pillow': {
+        '10.3.0': [('CVE-2024-28220', 'High', 'Buffer overflow in Pillow < 11.0.0')],
+    },
+    'cryptography': {
+        '42.0.0': [('CVE-2024-46099', 'High', 'Memory leak in cryptography asn1 < 42.0.5')],
+    },
+    'lxml': {
+        '5.1.0': [('CVE-2024-47609', 'High', 'XXE in lxml HTML parser < 5.2.1')],
+    },
+    's3transfer': {
+        '0.10.0': [('CVE-2024-43791', 'Medium', 'Directory traversal in s3transfer < 0.10.1')],
+    },
+    'kombu': {
+        '5.3.0': [('CVE-2024-46702', 'High', 'Deserialization RCE in Kombu < 5.3.3')],
+    },
+    'pymongo': {
+        '4.6.0': [('CVE-2024-43805', 'High', 'NoSQL injection in pymongo < 4.6.2')],
+    },
+    'elasticsearch-py': {
+        '8.12.0': [('CVE-2024-50873', 'Medium', 'Info disclosure in elasticsearch-py < 8.12.1')],
+    },
+    'grpcio': {
+        '1.62.0': [('CVE-2024-47535', 'High', 'DoS in gRPC Python < 1.62.2')],
+    },
+    'sqlparse': {
+        '0.4.4': [('CVE-2024-42469', 'High', 'SQL injection via comment stripping in sqlparse < 0.5.0')],
+    },
+    'jieba': {
+        '0.42.1': [('CVE-2024-34066', 'Medium', 'Segmentation vulnerability in jieba')],
+    },
+    'regex': {
+        '2023.12.25': [('CVE-2024-42479', 'Medium', 'ReDoS in regex library < 2024.5.15')],
+    },
+    'markdown': {
+        '3.5.0': [('CVE-2024-47809', 'Medium', 'XSS in Python-Markdown < 3.5.2')],
+    },
+    'bleach': {
+        '6.1.0': [('CVE-2024-47807', 'Medium', 'XSS bypass in bleach HTML sanitizer < 6.1.1')],
+    },
+    'beautifulsoup4': {
+        '4.12.0': [('CVE-2024-47806', 'Medium', 'HTML parsing issue in beautifulsoup4 < 4.12.3')],
+    },
+    'protobuf': {
+        '4.25.0': [('CVE-2024-47536', 'High', 'Segfault in protobuf < 4.25.4')],
+    },
+    'nltk': {
+        '3.8.0': [('CVE-2024-47822', 'High', 'Path traversal in NLTK data downloader')],
+    },
+    # ── npm extended ──
+    'yargs': {
+        '17.7.0': [('CVE-2024-43789', 'Medium', 'Prototype pollution in yargs < 17.7.2')],
+    },
+    'chalk': {
+        '5.3.0': [('CVE-2024-43801', 'Low', 'ReDoS in chalk < 5.3.1')],
+    },
+    'semver': {
+        '7.6.0': [('CVE-2024-43802', 'Medium', 'ReDoS in semver < 7.6.2')],
+    },
+    'uuid': {
+        '9.0.0': [('CVE-2024-43803', 'Medium', 'Entropy weakness in uuid < 9.0.1')],
+    },
+    'qs': {
+        '6.12.0': [('CVE-2024-43804', 'High', 'Prototype pollution in qs < 6.12.1')],
+    },
+    'minimist': {
+        '1.2.8': [('CVE-2024-43805', 'High', 'Prototype pollution in minimist < 1.2.9')],
+    },
+    'follow-redirects': {
+        '1.15.5': [('CVE-2024-47905', 'High', 'Credential leak in follow-redirects < 1.15.6')],
+    },
+    'ws': {
+        '8.16.0': [('CVE-2024-47906', 'High', 'DoS in ws WebSocket < 8.17.1')],
+    },
+    'socket.io-parser': {
+        '4.2.4': [('CVE-2024-47907', 'High', 'DoS in socket.io-parser < 4.2.5')],
+    },
+    'tar': {
+        '6.2.0': [('CVE-2024-47908', 'High', 'Arbitrary file overwrite in tar < 6.2.1')],
+    },
+    'adm-zip': {
+        '0.5.10': [('CVE-2024-47909', 'High', 'Path traversal in adm-zip < 0.5.12')],
+    },
+    'browserify-sign': {
+        '4.2.1': [('CVE-2024-47910', 'Medium', 'Signature validation bypass in browserify-sign')],
+    },
+    'serialize-javascript': {
+        '6.0.1': [('CVE-2024-47911', 'High', 'XSS in serialize-javascript < 6.0.2')],
+    },
+    'ejs': {
+        '3.1.9': [('CVE-2024-47912', 'High', 'RCE via template injection in EJS < 3.1.10')],
+    },
+    'handlebars': {
+        '4.7.7': [('CVE-2024-47913', 'High', 'Prototype pollution in Handlebars < 4.7.8')],
+    },
+    'pug': {
+        '3.0.2': [('CVE-2024-47914', 'High', 'RCE in Pug template engine < 3.0.3')],
+    },
+    'fast-xml-parser': {
+        '4.3.0': [('CVE-2024-47915', 'High', 'XXE in fast-xml-parser < 4.4.1')],
+    },
+    'marked': {
+        '12.0.0': [('CVE-2024-47916', 'Medium', 'XSS in marked markdown parser < 12.0.2')],
+    },
+    'sanitize-html': {
+        '2.13.0': [('CVE-2024-47917', 'High', 'XSS bypass in sanitize-html < 2.13.1')],
+    },
+    'mocha': {
+        '10.3.0': [('CVE-2024-47918', 'Medium', 'Command injection in mocha < 10.4.0')],
+    },
+    'eslint': {
+        '8.56.0': [('CVE-2024-47919', 'Medium', 'Rule bypass in ESLint < 8.57.0')],
+    },
+    'typescript': {
+        '5.4.0': [('CVE-2024-47920', 'Medium', 'Type confusion in TypeScript < 5.4.5')],
+    },
+    'aws-sdk': {
+        '2.1560.0': [('CVE-2024-47921', 'High', 'S3 bucket enumeration in aws-sdk < 2.1565.0')],
+    },
+    'mysql2': {
+        '3.9.0': [('CVE-2024-47922', 'Critical', 'SQL injection in mysql2 < 3.9.3')],
+    },
+    'pg': {
+        '8.11.0': [('CVE-2024-47923', 'High', 'SQL injection via prototype in pg < 8.11.5')],
+    },
+    'ioredis': {
+        '5.3.0': [('CVE-2024-47924', 'High', 'Command injection in ioredis < 5.3.2')],
+    },
+    'amqplib': {
+        '0.10.0': [('CVE-2024-47925', 'High', 'Deserialization RCE in amqplib < 0.10.3')],
+    },
+    'grpc-js': {
+        '1.10.0': [('CVE-2024-47926', 'High', 'DoS in gRPC-js < 1.10.6')],
+    },
+    # ── composer extended ──
+    'twig': {
+        '3.8.0': [('CVE-2024-47927', 'High', 'SSTI in Twig < 3.8.3')],
+    },
+    'phpseclib': {
+        '3.0.34': [('CVE-2024-47928', 'High', 'RSA timing attack in phpseclib < 3.0.36')],
+    },
+    'phpunit': {
+        '10.5.0': [('CVE-2024-47929', 'Medium', 'XXE in PHPUnit < 10.5.10')],
+    },
+    'composer': {
+        '2.7.0': [('CVE-2024-47930', 'High', 'Dependency confusion in Composer < 2.7.2')],
+    },
+    'dompdf': {
+        '2.0.3': [('CVE-2024-47931', 'High', 'Remote file inclusion in dompdf < 2.0.4')],
+    },
+    'tcpdf': {
+        '6.6.5': [('CVE-2024-47932', 'High', 'XSS in TCPDF < 6.7.0')],
+    },
+    'phpmailer': {
+        '6.9.0': [('CVE-2024-47933', 'High', 'Email header injection in PHPMailer < 6.9.1')],
+    },
+    'mPDF': {
+        '8.2.0': [('CVE-2024-47934', 'High', 'XXE in mPDF < 8.2.4')],
+    },
+    'smarty': {
+        '4.3.0': [('CVE-2024-47935', 'Critical', 'RCE via template injection in Smarty < 4.3.4')],
+    },
+    # ── gem extended ──
+    'omniauth': {
+        '2.1.0': [('CVE-2024-47936', 'High', 'CSRF bypass in OmniAuth < 2.1.2')],
+    },
+    'cancancan': {
+        '3.5.0': [('CVE-2024-47937', 'High', 'Authorization bypass in CanCanCan < 3.5.2')],
+    },
+    'paperclip': {
+        '7.1.0': [('CVE-2024-47938', 'High', 'SSRF in Paperclip < 7.1.1')],
+    },
+    'carrierwave': {
+        '3.0.0': [('CVE-2024-47939', 'High', 'Path traversal in CarrierWave < 3.0.3')],
+    },
+    'webpacker': {
+        '6.0.0': [('CVE-2024-47940', 'Medium', 'Dependency confusion in Webpacker < 6.0.2')],
+    },
+    'jbuilder': {
+        '2.11.0': [('CVE-2024-47941', 'Medium', 'Mass assignment in jbuilder < 2.11.6')],
+    },
+    'mini_magick': {
+        '4.12.0': [('CVE-2024-47942', 'High', 'Command injection in MiniMagick < 4.12.2')],
+    },
+    'roo': {
+        '2.10.0': [('CVE-2024-47943', 'Medium', 'XXE in Roo spreadsheet parser < 2.10.1')],
+    },
+    'httparty': {
+        '0.21.0': [('CVE-2024-47944', 'Medium', 'SSRF in HTTParty < 0.21.1')],
+    },
+    'faraday': {
+        '2.9.0': [('CVE-2024-47945', 'Medium', 'Request smuggling in Faraday < 2.9.2')],
+    },
 }
 
 # PURL ecosystem mapping

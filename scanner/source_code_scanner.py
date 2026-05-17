@@ -15,10 +15,14 @@ SECRET_PATTERNS = {
     'AWS Secret Key': (r'(?i)aws[_-]?secret[_-]?access[_-]?key[\s]*[:=][\s]*["\'][A-Za-z0-9+/]{40}["\']', 'AWS secret key allows full API access'),
     'GitHub Token': (r'gh[ps]_[A-Za-z0-9]{36,}', 'GitHub tokens can access repositories and actions'),
     'GitHub Old Token': (r'(?<![A-Za-z0-9])[a-f0-9]{40}(?![A-Za-z0-9])', 'Potential GitHub token (40-char hex)'),
+    'GitHub App Token': (r'(?i)ghu_[A-Za-z0-9]{36,}', 'GitHub App user token'),
+    'GitHub Installation Token': (r'(?i)ghs_[A-Za-z0-9]{36,}', 'GitHub App installation access token'),
     'Slack Token': (r'xox[baprs]-[0-9]{10,13}-[0-9]{10,13}-[A-Za-z0-9]{24}', 'Slack tokens grant chat API access'),
     'Slack Webhook': (r'https://hooks\.slack\.com/services/[A-Za-z0-9/]{40,}', 'Slack webhooks can post messages'),
+    'Slack Bot Token': (r'xoxb-[0-9]{10,13}-[0-9]{10,13}-[A-Za-z0-9]{24}', 'Slack bot user token'),
     'Google API Key': (r'AIza[0-9A-Za-z\-_]{35}', 'Google API keys access Google Cloud services'),
     'Google OAuth': (r'[0-9]+-[0-9A-Za-z_]{32}\.apps\.googleusercontent\.com', 'OAuth client ID for Google services'),
+    'Google Service Account': (r'[A-Za-z0-9_-]+@[A-Za-z0-9_-]+\.iam\.gserviceaccount\.com', 'Google Cloud service account email'),
     'Private Key': (r'-----BEGIN (RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----', 'Private keys allow SSH/Crypto authentication'),
     'JWT Token': (r'eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}', 'JWT tokens may contain sensitive claims'),
     'Heroku API': (r'[hH][eE][rR][oO][kK][uU].*[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}', 'Heroku API key grants platform access'),
@@ -32,6 +36,8 @@ SECRET_PATTERNS = {
     'Telegram Bot Token': (r'[0-9]{8,10}:[A-Za-z0-9_-]{35}', 'Telegram bot token grants message API access'),
     'Docker Password': (r'(?i)docker[_-]?password\s*[=:]\s*["\'][^"\']+["\']', 'Docker registry credentials'),
     'Stripe API Key': (r'(?i)sk_live_[0-9a-zA-Z]{24,}', 'Stripe live secret key - can process payments'),
+    'Stripe Publishable Key': (r'(?i)pk_live_[0-9a-zA-Z]{24,}', 'Stripe live publishable key'),
+    'Stripe Webhook Secret': (r'(?i)whsec_[A-Za-z0-9]{24,}', 'Stripe webhook signing secret'),
     'Twilio Token': (r'(?i)(twilio|account_sid|auth_token)\s*[=:]\s*["\'][A-Za-z0-9]{32,}["\']', 'Twilio API credentials'),
     'SendGrid API Key': (r'(?i)SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}', 'SendGrid API key - email service access'),
     'npm Token': (r'(?i)npm_[A-Za-z0-9]{36,}', 'npm access token - can publish packages'),
@@ -43,6 +49,56 @@ SECRET_PATTERNS = {
     'SSH Key': (r'(?i)-----BEGIN .* PRIVATE KEY-----[\s\S]*?-----END .* PRIVATE KEY-----', 'SSH private key embedded in source'),
     'npmRC Auth': (r'(?i)_auth\s*=\s*[A-Za-z0-9+/]{20,}={0,2}', 'npm .npmrc auth token'),
     'Cloudflare Token': (r'(?i)CF[-_]?[A-Z][A-Za-z0-9_-]{20,}', 'Cloudflare API token - can modify DNS/settings'),
+    'DigitalOcean Token': (r'(?i)dop_v1_[0-9a-f]{64}', 'DigitalOcean personal access token - full API access'),
+    'Datadog API Key': (r'(?i)datadog[_-]?api[_-]?key["\']?\s*[:=]\s*["\'][0-9a-f]{32}["\']', 'Datadog API key - monitoring data access'),
+    'Datadog App Key': (r'(?i)datadog[_-]?app[_-]?key["\']?\s*[:=]\s*["\'][0-9a-f]{40}["\']', 'Datadog application key'),
+    'New Relic License Key': (r'(?i)newrelic[_-]?license[_-]?key["\']?\s*[:=]\s*["\'][0-9a-f]{40}["\']', 'New Relic license key - monitoring access'),
+    'New Relic API Key': (r'(?i)NRAK-[A-Za-z0-9]{27}', 'New Relic personal API key'),
+    'PagerDuty Token': (r'(?i)pagerduty[_-]?(api[_-]?)?token["\']?\s*[:=]\s*["\'][a-zA-Z0-9_\-]{20,}["\']', 'PagerDuty API token - incident management access'),
+    'Mailgun API Key': (r'(?i)key-[0-9a-f]{32}', 'Mailgun API key - email service access'),
+    'Mailchimp API Key': (r'(?i)[0-9a-f]{32}-us[0-9]{1,2}', 'Mailchimp API key - marketing/service access'),
+    'HubSpot API Key': (r'(?i)pat-[A-Za-z0-9_-]{40,}', 'HubSpot private app access token'),
+    'Shopify Secret': (r'(?i)shpss_[0-9a-f]{32}', 'Shopify shared secret - OAuth verification'),
+    'Shopify Access Token': (r'(?i)shpat_[0-9a-f]{32}', 'Shopify access token - store API access'),
+    'Square Access Token': (r'(?i)EAAA[A-Za-z0-9]{50,}', 'Square OAuth access token - payment API access'),
+    'PayPal Secret': (r'(?i)E[A-Za-z0-9]{50,}', 'PayPal REST API secret key'),
+    'Grafana API Key': (r'(?i)eyJrIjoi[A-Za-z0-9]{40,}', 'Grafana API key - dashboard access'),
+    'SonarQube Token': (r'(?i)squ_[0-9a-f]{40}', 'SonarQube user token - code quality access'),
+    'Terraform Token': (r'(?i)terraform[_-]?token["\']?\s*[:=]\s*["\'][A-Za-z0-9_\-\.]{20,}["\']', 'Terraform Cloud/Enterprise token - infra access'),
+    'Vault Token': (r'(?i)hvs\.[A-Za-z0-9_-]{32,}', 'HashiCorp Vault token - secrets management'),
+    'Vault Root Token': (r'(?i)hvs\.[A-Za-z0-9_-]{100,}', 'HashiCorp Vault root token - unrestricted access'),
+    'Rollbar Token': (r'(?i)rollbar[_-]?(access[_-]?)?token["\']?\s*[:=]\s*["\'][A-Za-z0-9]{32}["\']', 'Rollbar error tracking access token'),
+    'Sentry Token': (r'(?i)sentry[_-]?(auth[_-]?)?token["\']?\s*[:=]\s*["\'][0-9a-f]{64}["\']', 'Sentry error tracking auth token'),
+    'Sentry DSN': (r'https://[0-9a-f]{32}@[A-Za-z0-9_\.]+\.ingest\.sentry\.io/\d+', 'Sentry DSN - event ingestion endpoint'),
+    'JFrog Token': (r'(?i)jfrog[_-]?token["\']?\s*[:=]\s*["\'][A-Za-z0-9_\-]{64,}["\']', 'JFrog Artifactory access token'),
+    'Docker Personal Access Token': (r'(?i)dckr_pat_[A-Za-z0-9_-]{30,}', 'Docker Hub personal access token'),
+    'Netlify Token': (r'(?i)nfpt_[A-Za-z0-9]{40,}', 'Netlify personal access token - site deployment'),
+    'Vercel Token': (r'(?i)[A-Za-z0-9]{24,}\.vercel\.(token|api)', 'Vercel deployment token'),
+    'Kubernetes SA Token': (r'(?i)eyJhbGciOiJSUzI1NiIsImtpZCI6[A-Za-z0-9_\-]{100,}', 'Kubernetes ServiceAccount token - cluster access'),
+    'Alibaba Cloud Key': (r'(?i)LTAI[A-Za-z0-9]{20}', 'Alibaba Cloud access key ID'),
+    'Alibaba Cloud Secret': (r'(?i)alibaba[_-]?(secret|key)["\']?\s*[:=]\s*["\'][A-Za-z0-9]{30}["\']', 'Alibaba Cloud secret access key'),
+    'OpenAI API Key': (r'(?i)sk-[A-Za-z0-9]{20,}', 'OpenAI API key - GPT/LLM access'),
+    'OpenAI Org Key': (r'(?i)org-[A-Za-z0-9]{20,}', 'OpenAI organization ID'),
+    'Anthropic API Key': (r'(?i)sk-ant-[A-Za-z0-9]{40,}', 'Anthropic Claude API key'),
+    'Hugging Face Token': (r'(?i)hf_[A-Za-z0-9]{34,}', 'Hugging Face API token - model access'),
+    'Cohere API Key': (r'(?i)cohere[_-]?api[_-]?key["\']?\s*[:=]\s*["\'][A-Za-z0-9]{40}["\']', 'Cohere API key - NLP service access'),
+    'Mapbox Token': (r'(?i)pk\.[A-Za-z0-9]{60}\.[A-Za-z0-9]{40}', 'Mapbox API token - map service access'),
+    'Contentful Token': (r'(?i)CFPAT-[A-Za-z0-9]{32}', 'Contentful personal access token'),
+    'Algolia API Key': (r'(?i)algolia[_-]?api[_-]?key["\']?\s*[:=]\s*["\'][A-Za-z0-9]{32}["\']', 'Algolia search API key'),
+    'Auth0 Token': (r'(?i)auth0[_-]?(api[_-]?)?token["\']?\s*[:=]\s*["\'][A-Za-z0-9_\-]{40,}["\']', 'Auth0 management API token'),
+    'Salesforce Token': (r'(?i)salesforce[_-]?token["\']?\s*[:=]\s*["\'][A-Za-z0-9]{32,}["\']', 'Salesforce access/refresh token'),
+    'Zendesk Token': (r'(?i)zendesk[_-]?api[_-]?token["\']?\s*[:=]\s*["\'][A-Za-z0-9]{40,}["\']', 'Zendesk API token - support access'),
+    'Confluent API Key': (r'(?i)confluent[_-]?api[_-]?key["\']?\s*[:=]\s*["\'][A-Za-z0-9]{16}["\']', 'Confluent Cloud API key'),
+    'Confluent API Secret': (r'(?i)confluent[_-]?api[_-]?secret["\']?\s*[:=]\s*["\'][A-Za-z0-9/+=]{64}["\']', 'Confluent Cloud API secret'),
+    'Snowflake Password': (r'(?i)snowflake[_-]?password["\']?\s*[:=]\s*["\'][^"\']+["\']', 'Snowflake database password'),
+    'Snowflake Account': (r'(?i)snowflake[_-]?account["\']?\s*[:=]\s*["\'][A-Za-z0-9_\-]+["\']', 'Snowflake account identifier'),
+    'SumoLogic Token': (r'(?i)sumologic[_-]?(access[_-]?)?(key|token)["\']?\s*[:=]\s*["\'][A-Za-z0-9]{64}["\']', 'SumoLogic access token - log analytics'),
+    'Elastic Cloud Key': (r'(?i)elastic[_-]?cloud[_-]?key["\']?\s*[:=]\s*["\'][A-Za-z0-9]{20,}["\']', 'Elastic Cloud API key'),
+    'Logz.io Token': (r'(?i)logzio[_-]?token["\']?\s*[:=]\s*["\'][A-Za-z0-9]{32}["\']', 'Logz.io shipping token - log ingestion'),
+    'GoCardless Token': (r'(?i)gocardless[_-]?token["\']?\s*[:=]\s*["\'][A-Za-z0-9]{40}["\']', 'GoCardless payment API token'),
+    'ReCaptcha Key': (r'(?i)(recaptcha|g-recaptcha)[_-]?(site[_-]?key|secret[_-]?key)["\']?\s*[:=]\s*["\'][A-Za-z0-9_\-]{40}["\']', 'Google reCAPTCHA key'),
+    'Sauce Labs Token': (r'(?i)sauce[_-]?(access[_-]?)?key["\']?\s*[:=]\s*["\'][0-9a-f]{32}["\']', 'Sauce Labs access key - browser testing'),
+    'BrowserStack Key': (r'(?i)browserstack[_-]?(access[_-]?)?key["\']?\s*[:=]\s*["\'][A-Za-z0-9]{20,}["\']', 'BrowserStack access key'),
 }
 
 VULN_PATTERNS = {
@@ -203,6 +259,101 @@ VULN_PATTERNS = {
         r'(?i)(session\.cookie_secure\s*=\s*False|session\.cookie_httponly\s*=\s*False|SESSION_COOKIE_SECURE\s*=\s*False)',
         'Session cookie missing Secure/HttpOnly flags.',
         'Insecure Session Management', 'High'
+    ),
+    'SSRF - cURL in PHP': (
+        r'(?i)(curl_exec|curl_setopt\s*\(.*?CURLOPT_URL).*\$_\w+',
+        'User input in cURL URL. Server-Side Request Forgery risk.',
+        'SSRF', 'High'
+    ),
+    'SSRF - Go http.Get': (
+        r'(?i)(http\.Get|http\.Post|http\.Head)\s*\(.*?\w+',
+        'User-controlled URL in HTTP request. SSRF risk.',
+        'SSRF', 'High'
+    ),
+    'SSRF - Ruby open-uri': (
+        r'(?i)(open\s*\(|URI\.parse|Net::HTTP\.get)\s*\(.*?\$?\w+',
+        'User-controlled URI in open/Net::HTTP. SSRF risk.',
+        'SSRF', 'High'
+    ),
+    'Insecure Deserialization - Java': (
+        r'(?i)(ObjectInputStream\.readObject|readResolve|readExternal|XMLDecoder\.readObject)',
+        'Java deserialization of untrusted data. Can lead to RCE.',
+        'Insecure Deserialization', 'Critical'
+    ),
+    'Insecure Deserialization - Ruby': (
+        r'(?i)(Marshal\.load|YAML\.load|YAML\.load_stream|Oj\.load\s*\(.*?\{)',
+        'Unsafe Ruby deserialization. Marshal/YAML.load can execute arbitrary code.',
+        'Insecure Deserialization', 'Critical'
+    ),
+    'Insecure Deserialization - Go': (
+        r'(?i)(json\.Unmarshal|gob\.NewDecoder|encoding/gob|encoding/json)\s*\(.*io\.Reader',
+        'Go deserialization from untrusted source.',
+        'Insecure Deserialization', 'High'
+    ),
+    'Hardcoded JWT Secret': (
+        r'(?i)(jwt[_-]?secret|JWT_SECRET|HS256_KEY|signing[_-]?key)\s*[=:]\s*["\'][A-Za-z0-9_\-]{4,}["\']',
+        'Hardcoded JWT signing secret. Attacker can forge tokens.',
+        'Hardcoded Credentials', 'Critical'
+    ),
+    'Weak TLS Configuration': (
+        r'(?i)(ssl\.PROTOCOL_SSLv2|ssl\.PROTOCOL_SSLv3|SSLv23|TLSv1[_-]?1?[^0-9]|PROTOCOL_TLSv1[^1])',
+        'Obsolete TLS version configured. Use TLS 1.2+.',
+        'Weak Cryptography', 'High'
+    ),
+    'CSRF Protection Missing - Django': (
+        r'(?i)(@csrf_exempt|csrf_protect\s*=\s*False|CsrfProtectionMiddleware.*disable|csrf_exempt\s*True)',
+        'CSRF protection disabled on an endpoint. Vulnerable to cross-site request forgery.',
+        'CSRF', 'High'
+    ),
+    'CSRF Protection Missing - Spring': (
+        r'(?i)(\.csrf\(\)\.disable\(\)|csrf\.disable|CSRFGuard.*disabled)',
+        'CSRF protection explicitly disabled in Spring Security.',
+        'CSRF', 'High'
+    ),
+    'Insecure File Upload': (
+        r'(?i)(request\.FILES|request\.files|req\.files|fileUpload|UploadedFile)\s*[.(].*?\.(save|write|upload)',
+        'Unvalidated file upload may allow unrestricted file type upload.',
+        'File Upload', 'High'
+    ),
+    'HTTP Parameter Pollution': (
+        r'(?i)(request\.getParameterValues|req\.getParameterValues|params\[|request\.params)',
+        'Multiple parameter values can be used for HTTP parameter pollution.',
+        'HTTP Parameter Pollution', 'Medium'
+    ),
+    'Log Forging': (
+        r'(?i)(logging\.info|log\.info|logger\.info|console\.log)\s*\(.*\$?\w+',
+        'User input in log statements. Log forging/Log injection risk.',
+        'Log Injection', 'Medium'
+    ),
+    'Race Condition - File Operations': (
+        r'(?i)(os\.rename|os\.remove|shutil\.move|File\.delete|file_put_contents)\s*\(.*\$?\w+',
+        'Race condition on file operations (TOCTOU). Use atomic operations.',
+        'Race Condition', 'Medium'
+    ),
+    'Timing Attack - Password Compare': (
+        r'(?i)(==\s*\w+.*password|strcmp\s*\(.*password|hash_equals|hmac\.compare_digest|secure_compare)',
+        'Use constant-time comparison for secrets to prevent timing attacks.',
+        'Timing Attack', 'Medium'
+    ),
+    'Insecure Cache - Sensitive Data': (
+        r'(?i)(cache\.set|cache\.add|memcache|redis\.set|setex)\s*\(.*(password|secret|token|key|ssn|credit)',
+        'Caching sensitive data. Can leak credentials in cache stores.',
+        'Security Misconfiguration', 'High'
+    ),
+    'OpenAPI/Swagger Exposure': (
+        r'(?i)(swagger|openapi|api[_-]?docs|@ApiOperation|@ApiParam)["\']?\s*[=:]\s*["\']/?(api|docs)',
+        'API documentation endpoint exposed. May leak API structure.',
+        'Information Disclosure', 'Low'
+    ),
+    'CORS Wildcard Origin': (
+        r'(?i)(Access-Control-Allow-Origin.*\*|\.AllowCredentials\(\)|enableCors.*allowedOrigins.*\*)',
+        'Wildcard CORS with credentials allows any website to read responses.',
+        'CORS Misconfiguration', 'High'
+    ),
+    'Insecure Random - Java': (
+        r'(?i)(new Random\(|Math\.random|ThreadLocalRandom|java\.util\.Random)',
+        'Predictable random number generator for security contexts.',
+        'Insecure Randomness', 'Medium'
     ),
 }
 

@@ -57,8 +57,8 @@ def interactive_menu(proxy=None):
     if not target.startswith(('http://', 'https://')):
         target = 'https://' + target
 
-    use_ai = Confirm.ask('[bold cyan]Enable AI analysis?', default=False)
     full = choice in ('1', '4', '5')
+    use_ai = Confirm.ask('[bold cyan]Enable AI analysis?', default=full)
     methodology = 'all'
 
     if choice in ('3',):
