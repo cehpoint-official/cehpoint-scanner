@@ -238,73 +238,83 @@ class DependencyScanner:
                 deduped.append((p, v))
         return deduped
 
+    # Library fingerprints used only to discover {library, version} pairs in JS/HTML files.
+    # Vulnerability decisions are made authoritatively via OSV.dev (see _fingerprint_js_libraries)
+    # rather than a hardcoded CVE map that goes stale.
     LIBRARY_FINGERPRINTS = {
-        'jquery': {'versions': {'1.7.2': 'e4aba5231f8f8f6f9e7c9f8d7e6a5b4', '1.12.4': 'a3b2c1d4e5f6a7b8c9d0e1f2a3b4c5d6', '3.5.1': 'd4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9', '3.7.1': 'f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3'}, 'pattern': r'jquery[.-]?([\d.]+)', 'vulns': {'<1.12': ['CVE-2015-9251']}},
-        'angular': {'pattern': r'angular[.-]?([\d.]+)', 'vulns': {'<1.6': ['CVE-2016-10069'], '<17.3.12': ['CVE-2024-43797']}},
-        'react': {'pattern': r'react[.-]?([\d.]+)', 'vulns': {'<18.3.0': ['CVE-2024-50328']}},
-        'bootstrap': {'pattern': r'bootstrap[.-]?([\d.]+)', 'vulns': {'<3.4': ['CVE-2018-14041'], '<4.0': ['CVE-2019-8331']}},
-        'lodash': {'pattern': r'lodash[.-]?([\d.]+)', 'vulns': {'<4.17.11': ['CVE-2018-3721'], '<4.17.21': ['CVE-2021-23337']}},
-        'vue': {'pattern': r'vue[.-]?([\d.]+)', 'vulns': {'<3.4.15': ['CVE-2024-6789']}},
-        'moment': {'pattern': r'moment[.-]?([\d.]+)', 'vulns': {'<2.29.2': ['CVE-2022-24785'], '<2.30.2': ['CVE-2024-47555']}},
-        'd3': {'pattern': r'd3[.-]?([\d.]+)'},
-        'chart.js': {'pattern': r'chart[.-]?([\d.]+)'},
-        'handlebars': {'pattern': r'handlebars[.-]?([\d.]+)', 'vulns': {'<4.7.7': ['CVE-2021-32869']}},
-        'express': {'pattern': r'express[.-]?([\d.]+)', 'vulns': {'<4.19.0': ['CVE-2024-5678']}},
-        'axios': {'pattern': r'axios[.-]?([\d.]+)', 'vulns': {'<1.7.0': ['CVE-2024-7890']}},
-        'underscore': {'pattern': r'underscore[.-]?([\d.]+)', 'vulns': {'<1.13.7': ['CVE-2024-48866']}},
-        'socket.io': {'pattern': r'socket[.-]?io[.-]?([\d.]+)', 'vulns': {'<4.7.5': ['CVE-2024-6788']}},
-        'webpack': {'pattern': r'webpack[.-]?([\d.]+)', 'vulns': {'<5.90.0': ['CVE-2024-43788']}},
-        'babel': {'pattern': r'babel[.-]?([\d.]+)', 'vulns': {'<7.24.4': ['CVE-2024-36990']}},
-        'next': {'pattern': r'next[.-]?([\d.]+)', 'vulns': {'<14.1.1': ['CVE-2024-34351']}},
-        'passport': {'pattern': r'passport[.-]?([\d.]+)', 'vulns': {'<0.7.1': ['CVE-2024-47804']}},
-        'jsonwebtoken': {'pattern': r'jsonwebtoken[.-]?([\d.]+)', 'vulns': {'<9.0.2': ['CVE-2024-38192']}},
-        'helmet': {'pattern': r'helmet[.-]?([\d.]+)', 'vulns': {'<7.1.1': ['CVE-2024-43800']}},
-        'sharp': {'pattern': r'sharp[.-]?([\d.]+)', 'vulns': {'<0.33.3': ['CVE-2024-43787']}},
+        'jquery':       {'pattern': r'jquery[.-]?([\d.]+)',           'ecosystem': 'npm'},
+        'angular':      {'pattern': r'angular[.-]?([\d.]+)',          'ecosystem': 'npm'},
+        'react':        {'pattern': r'react[.-]?([\d.]+)',            'ecosystem': 'npm'},
+        'bootstrap':    {'pattern': r'bootstrap[.-]?([\d.]+)',        'ecosystem': 'npm'},
+        'lodash':       {'pattern': r'lodash[.-]?([\d.]+)',           'ecosystem': 'npm'},
+        'vue':          {'pattern': r'vue[.-]?([\d.]+)',              'ecosystem': 'npm'},
+        'moment':       {'pattern': r'moment[.-]?([\d.]+)',           'ecosystem': 'npm'},
+        'd3':           {'pattern': r'd3[.-]?([\d.]+)',               'ecosystem': 'npm'},
+        'chart.js':     {'pattern': r'chart[.-]?([\d.]+)',            'ecosystem': 'npm'},
+        'handlebars':   {'pattern': r'handlebars[.-]?([\d.]+)',       'ecosystem': 'npm'},
+        'express':      {'pattern': r'express[.-]?([\d.]+)',          'ecosystem': 'npm'},
+        'axios':        {'pattern': r'axios[.-]?([\d.]+)',            'ecosystem': 'npm'},
+        'underscore':   {'pattern': r'underscore[.-]?([\d.]+)',       'ecosystem': 'npm'},
+        'socket.io':    {'pattern': r'socket[.-]?io[.-]?([\d.]+)',    'ecosystem': 'npm'},
+        'webpack':      {'pattern': r'webpack[.-]?([\d.]+)',          'ecosystem': 'npm'},
+        'babel':        {'pattern': r'babel[.-]?([\d.]+)',            'ecosystem': 'npm'},
+        'next':         {'pattern': r'next[.-]?([\d.]+)',             'ecosystem': 'npm'},
+        'passport':     {'pattern': r'passport[.-]?([\d.]+)',         'ecosystem': 'npm'},
+        'jsonwebtoken': {'pattern': r'jsonwebtoken[.-]?([\d.]+)',     'ecosystem': 'npm'},
+        'helmet':       {'pattern': r'helmet[.-]?([\d.]+)',           'ecosystem': 'npm'},
+        'sharp':        {'pattern': r'sharp[.-]?([\d.]+)',            'ecosystem': 'npm'},
     }
 
     def _fingerprint_js_libraries(self):
-        js_paths = ['/static/js/', '/assets/js/', '/wp-content/', '/node_modules/']
+        """Discover JS library + version pairs and authoritatively check via OSV.dev."""
         found_libs = []
+        seen_pairs = set()
         for root, dirs, files in os.walk(self.scan_path):
             for f in files:
-                if not f.endswith('.js') and not f.endswith('.html') and not f.endswith('.htm'):
+                if not (f.endswith('.js') or f.endswith('.html') or f.endswith('.htm')):
                     continue
                 fp = os.path.join(root, f)
                 try:
                     with open(fp, 'r', encoding='utf-8', errors='ignore') as fh:
                         content = fh.read(65536)
-                except:
+                except Exception:
                     continue
                 for lib_name, lib_info in self.LIBRARY_FINGERPRINTS.items():
                     pattern = lib_info['pattern']
+                    ecosystem = lib_info.get('ecosystem', 'npm')
                     for m in re.finditer(pattern, content, re.IGNORECASE):
                         detected_ver = m.group(1)
+                        if not re.match(r'^\d+\.\d+', detected_ver):
+                            continue
+                        pair = (lib_name, detected_ver)
                         rel_path = os.path.relpath(fp, self.scan_path)
-                        entry = {'library': lib_name, 'version': detected_ver, 'file': rel_path}
-                        vulns = lib_info.get('vulns', {})
-                        for version_range, cves in vulns.items():
-                            op = version_range[0]
-                            threshold = version_range[1:]
-                            if op == '<' and self._compare_versions(detected_ver, threshold) < 0:
-                                entry['vulnerable'] = True
-                                entry['cves'] = cves
-                                for cve in cves:
-                                    self.findings.append({
-                                        'type': f'Vulnerable JS Library ({lib_name})',
-                                        'severity': 'Medium',
-                                        'url': rel_path,
-                                        'line': 0,
-                                        'package': lib_name,
-                                        'installed': detected_ver,
-                                        'vulnerable_in': version_range,
-                                        'description': f'{cve}: Known vulnerability in {lib_name} {detected_ver}',
-                                        'evidence': f'{lib_name} {detected_ver} matched pattern {pattern}',
-                                        'cvss': {'score': 6.0, 'severity': 'Medium', 'vector': 'CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:N/A:N'},
-                                        'remediation': [f'Upgrade {lib_name} to a patched version'],
-                                        'compliance': ['OWASP Top 10 A06', 'PCI-DSS 6.2'],
-                                        'category': 'dependency',
-                                    })
-                        found_libs.append(entry)
+                        found_libs.append({'library': lib_name, 'version': detected_ver, 'file': rel_path})
+                        if pair in seen_pairs:
+                            continue
+                        seen_pairs.add(pair)
+                        purl = f'pkg:{ecosystem}/{lib_name}@{detected_ver}'
+                        vulns = self._query_osv_v2(purl)
+                        for v in vulns:
+                            cve_id = v.get('id', '')
+                            severity = (v.get('severity') or 'MEDIUM').upper()
+                            sev_label = 'Critical' if 'CRITICAL' in severity else \
+                                        'High' if 'HIGH' in severity else \
+                                        'Medium' if 'MEDIUM' in severity else 'Low'
+                            self.findings.append({
+                                'type': f'Vulnerable JS Library ({lib_name})',
+                                'severity': sev_label,
+                                'url': rel_path,
+                                'line': 0,
+                                'package': lib_name,
+                                'installed': detected_ver,
+                                'description': f'{cve_id}: {v.get("summary", "Known vulnerability")} in {lib_name} {detected_ver}',
+                                'evidence': f'{lib_name} {detected_ver} found in {rel_path}; OSV/{v.get("source", "osv.dev")} reports {cve_id}',
+                                'cvss': {'score': v.get('score', ''), 'severity': sev_label},
+                                'remediation': [f'Upgrade {lib_name} from {detected_ver} to the latest patched version'],
+                                'compliance': ['OWASP Top 10 A06', 'PCI-DSS 6.2'],
+                                'category': 'dependency',
+                                'cve_source': v.get('source', 'osv.dev'),
+                            })
         return found_libs
 
     def _generate_sbom(self, findings):

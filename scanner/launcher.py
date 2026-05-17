@@ -9,7 +9,8 @@ from scanner.orchestrator import ScanOrchestrator
 
 def scan_target_rich(target_url, use_ai, deep_scan, output_dir, methodology,
                      cookie=None, auth_header=None, validate=True, headless=True,
-                     proxy=None, username=None, password=None):
+                     proxy=None, username=None, password=None,
+                     scope=None, exclude=None, rate_limit=0.0, scan_id=None):
     from dotenv import load_dotenv
     load_dotenv()
 
@@ -34,7 +35,8 @@ def scan_target_rich(target_url, use_ai, deep_scan, output_dir, methodology,
                                      methodology=methodology, use_ai=use_ai,
                                      cookie=cookie, auth_header=auth_header,
                                      validate=validate, headless=headless,
-                                     proxy=proxy)
+                                     proxy=proxy, scope=scope, exclude=exclude,
+                                     rate_limit=rate_limit, scan_id=scan_id)
 
     phases = [
         ('reconnaissance', 'cyan'),
@@ -149,7 +151,8 @@ def results_from_error(orchestrator, target_url, status):
 
 def scan_target(target_url, use_ai=True, deep_scan=True, output_dir=None, methodology='all',
                 cookie=None, auth_header=None, validate=True, headless=True,
-                proxy=None, username=None, password=None):
+                proxy=None, username=None, password=None,
+                scope=None, exclude=None, rate_limit=0.0, scan_id=None):
     if username and password:
         from scanner.form_authenticator import FormAuthenticator
         auth = FormAuthenticator(target_url, username, password)
@@ -163,7 +166,9 @@ def scan_target(target_url, use_ai=True, deep_scan=True, output_dir=None, method
     if RICH_AVAIL:
         return scan_target_rich(target_url, use_ai, deep_scan, output_dir, methodology,
                                 cookie=cookie, auth_header=auth_header, validate=validate,
-                                headless=headless, proxy=proxy)
+                                headless=headless, proxy=proxy,
+                                scope=scope, exclude=exclude,
+                                rate_limit=rate_limit, scan_id=scan_id)
     from dotenv import load_dotenv
     load_dotenv()
     print(f'Target: {target_url}  Methodology: {methodology.upper()}')
@@ -171,6 +176,7 @@ def scan_target(target_url, use_ai=True, deep_scan=True, output_dir=None, method
                                      methodology=methodology, use_ai=use_ai,
                                      cookie=cookie, auth_header=auth_header,
                                      validate=validate, headless=headless,
-                                     proxy=proxy)
+                                     proxy=proxy, scope=scope, exclude=exclude,
+                                     rate_limit=rate_limit, scan_id=scan_id)
     results = orchestrator.run_all()
     return results, {'elapsed': 0}

@@ -1,176 +1,172 @@
 @echo off
-title Cehpoint Enterprise Security Scanner v4.0
+setlocal EnableDelayedExpansion
+title Cehpoint Enterprise Security Scanner
 color 0B
 cd /d "%~dp0"
 
 echo.
-echo +=============================================================================+
-echo    CEHPOINT Enterprise Security Scanner v4.0
-echo    by Jit Banerjee — Cehpoint
-echo    Enterprise-Grade Autonomous Penetration Testing Platform
-echo    OWASP Top10 ^| ASVS ^| WSTG ^| NIST ^| PTES ^| OSSTMM ^| PCI DSS
-echo    AI-Powered Web Audit ^| SAST ^| API Testing ^| Exploitation
-echo +=============================================================================+
+echo ================================================================================
+echo   CEHPOINT  Enterprise Security Scanner
+echo   OWASP Top 10 ^| ASVS ^| WSTG ^| NIST 800-115 ^| PTES ^| OSSTMM ^| PCI-DSS
+echo   Web + API + Auth + Network + SAST + Dependency + AI Analysis
+echo ================================================================================
 echo.
 
-:: Check Python
+:: --- Python presence ---------------------------------------------------------
 python --version >nul 2>&1
-if %errorlevel% neq 0 (
-    echo [ERROR] Python not found. Install from https://python.org
+if errorlevel 1 (
+    echo [X] Python 3.9+ is not installed or not on PATH.
+    echo     Install from https://python.org/downloads/ and re-run this script.
     pause
     exit /b 1
 )
 
-:: Check dependencies
-echo [*] Checking dependencies...
-python -c "import requests, rich, bs4, lxml, docx" 2>nul
-if %errorlevel% neq 0 (
-    echo [*] Installing required packages...
-    pip install -r requirements.txt
-    if %errorlevel% neq 0 (
-        echo [ERROR] Failed to install dependencies.
+:: --- Python dependencies -----------------------------------------------------
+echo [*] Verifying Python dependencies...
+python -c "import requests, rich, bs4, lxml, docx, dns, playwright, dotenv, websockets" >nul 2>&1
+if errorlevel 1 (
+    echo [*] Installing required packages from requirements.txt ...
+    python -m pip install --upgrade pip >nul 2>&1
+    python -m pip install -r requirements.txt
+    if errorlevel 1 (
+        echo [X] Dependency installation failed.
         pause
         exit /b 2
     )
 )
 
-:: Check .env
-if not exist ".env" (
-    echo OPENROUTER_API_KEY=your_api_key_here > .env
-    echo TARGET_URL= >> .env
-    echo [*] Created .env template - add your OpenRouter API key for AI analysis
+:: --- Playwright Chromium (needed for headless / PDF) ------------------------
+echo [*] Ensuring Playwright browser engine is installed...
+python -c "from playwright.sync_api import sync_playwright; p=sync_playwright().start(); p.chromium.launch(headless=True).close(); p.stop()" >nul 2>&1
+if errorlevel 1 (
+    echo [*] Installing Playwright Chromium (~150MB, one-time) ...
+    python -m playwright install chromium
 )
+
+:: --- .env scaffold -----------------------------------------------------------
+if not exist ".env" (
+    echo # Cehpoint Scanner Configuration> .env
+    echo # Free OpenRouter key: https://openrouter.ai/keys>> .env
+    echo OPENROUTER_API_KEY=>> .env
+    echo [*] Created .env  (add your OpenRouter API key to enable AI analysis^)
+)
+
+:: --- reports dir -------------------------------------------------------------
+if not exist "reports" mkdir reports
 
 :menu
 cls
 echo.
-echo +=============================================================================+
-echo                                    MAIN MENU
-echo +=============================================================================+
+echo ================================================================================
+echo                              CEHPOINT  Main Menu
+echo ================================================================================
 echo.
-echo   1. Full Web Application Audit (Recon + Crawl + Vuln Scan + API + Auth)
-echo   2. Deep Web Audit (more pages, thorough testing)
-echo   3. Source Code Security Audit (SAST)
-echo   4. Combined Audit (Web + Source Code)
-echo   5. CI/CD Integration (SARIF output)
-echo   6. User Guide ^& Help
-echo   7. List Supported Methodologies
-echo   8. Interactive Mode
-echo   9. Exit
+echo   [1]  Full Web Audit       (recon + crawl + OWASP + API + Auth + AI)
+echo   [2]  Quick Web Scan       (fast — no deep recon, no validation, no headless^)
+echo   [3]  Deep Web Audit       (everything on + 500-page crawl + headless + AI^)
+echo   [4]  Authenticated Audit  (form login or cookie-based session^)
+echo   [5]  Source Code Audit    (SAST: 45+ vuln patterns + 85+ secret patterns^)
+echo   [6]  Combined Audit       (Web + Source code together^)
+echo   [7]  CI/CD Mode           (SARIF output for GitHub Advanced Security^)
+echo   [8]  Generate SBOM        (CycloneDX 1.5 for current directory^)
+echo   [9]  Interactive Menu     (rich UI menu inside the Python tool^)
+echo   [G]  User Guide
+echo   [M]  List Methodologies
+echo   [Q]  Quit
 echo.
-set /p "choice=Select (1-9): "
+set /p "choice=Select option: "
 
-if "%choice%"=="9" exit /b 0
-
-:: Config
-set "deep="
-set "methodology=all"
-
-cls
-echo.
-echo +=============================================================================+
-echo                              SCAN CONFIGURATION
-echo +=============================================================================+
-echo.
-
-if "%choice%"=="1" goto web_scan
-if "%choice%"=="2" goto deep_scan
-if "%choice%"=="3" goto source_scan
-if "%choice%"=="4" goto both_scan
-if "%choice%"=="5" goto sarif_scan
-if "%choice%"=="6" goto guide
-if "%choice%"=="7" goto list_methods
-if "%choice%"=="8" goto interactive
+if /i "%choice%"=="Q" exit /b 0
+if /i "%choice%"=="G" (python main.py --guide & pause & goto menu)
+if /i "%choice%"=="M" (python main.py --list-methodologies & pause & goto menu)
+if "%choice%"=="1" goto full_scan
+if "%choice%"=="2" goto quick_scan
+if "%choice%"=="3" goto deep_scan
+if "%choice%"=="4" goto auth_scan
+if "%choice%"=="5" goto sast_scan
+if "%choice%"=="6" goto combined_scan
+if "%choice%"=="7" goto cicd_scan
+if "%choice%"=="8" goto sbom
+if "%choice%"=="9" goto interactive
 goto menu
 
-:guide
-python main.py --guide
+:full_scan
+set /p "url=Target URL (must have written authorization): "
+if "%url%"=="" goto full_scan
+set /p "pdf=Generate PDF report alongside HTML? (y/N): "
+set "pdf_flag="
+if /i "%pdf%"=="y" set "pdf_flag=--pdf"
 echo.
+python main.py "%url%" --authorized %pdf_flag%
+echo.
+echo [+] Full audit complete. Reports in .\reports\
 pause
 goto menu
 
-:web_scan
-set /p "url=Target URL (e.g. https://example.com): "
-if "%url%"=="" goto web_scan
-echo.
-echo Methodology:
-echo   1. All (default)   2. OWASP Top 10   3. ASVS
-echo   4. WSTG            5. NIST           6. PTES
-echo   7. OSSTMM
-set /p "meth=Methodology (1-7): "
-if "%meth%"=="2" set methodology=owasp
-if "%meth%"=="3" set methodology=asvs
-if "%meth%"=="4" set methodology=wstg
-if "%meth%"=="5" set methodology=nist
-if "%meth%"=="6" set methodology=ptes
-if "%meth%"=="7" set methodology=osstmm
-set /p "no_ai=Disable AI analysis? (y/N): "
-if /i "%no_ai%"=="y" (set ai_flag=--no-ai) else (set ai_flag=)
-echo.
-echo [*] Starting full web audit...
-python main.py "%url%" -m %methodology% %ai_flag%
-echo.
-echo [*] Audit complete. Reports in current directory.
+:quick_scan
+set /p "url=Target URL: "
+if "%url%"=="" goto quick_scan
+python main.py "%url%" --no-deep --no-validate --no-headless --authorized
 pause
 goto menu
 
 :deep_scan
-set /p "url=Target URL (e.g. https://example.com): "
-if "%url%"=="" goto deep_scan
-echo.
-echo [*] Starting DEEP web audit (this may take longer)...
-python main.py "%url%" --deep
-echo.
-echo [*] Deep audit complete. Reports in current directory.
-pause
-goto menu
-
-:source_scan
-set /p "src_path=Source code directory: "
-if "%src_path%"=="" goto source_scan
-echo.
-set /p "sarif=Generate SARIF output? (y/N): "
-if /i "%sarif%"=="y" (
-    python main.py --source "%src_path%" --sarif
-) else (
-    python main.py --source "%src_path%"
-)
-echo.
-echo [*] Source code audit complete. Reports in current directory.
-pause
-goto menu
-
-:both_scan
 set /p "url=Target URL: "
-if "%url%"=="" goto both_scan
-set /p "src_path=Source code directory: "
-echo.
-set /p "deep=Deep web scan? (y/N): "
-if /i "%deep%"=="y" set deep=--deep
-python main.py "%url%" --source "%src_path%" %deep% --combined
-echo.
-echo [*] Combined audit complete.
+if "%url%"=="" goto deep_scan
+python main.py "%url%" --deep --validate --headless --pdf --authorized
 pause
 goto menu
 
-:sarif_scan
-set /p "src_path=Source code directory for SARIF: "
-if "%src_path%"=="" goto sarif_scan
-if not exist sarif_output mkdir sarif_output
-python main.py --source "%src_path%" --sarif --output ./sarif_output
-echo.
-echo [*] SARIF output generated in ./sarif_output/
+:auth_scan
+set /p "url=Target URL: "
+if "%url%"=="" goto auth_scan
+set /p "auth_type=Auth type [1=cookie, 2=form login, 3=bearer token]: "
+if "%auth_type%"=="1" (
+    set /p "cookie=Session cookie (e.g. session=abc123): "
+    python main.py "%url%" --cookie "!cookie!" --authorized --pdf
+)
+if "%auth_type%"=="2" (
+    set /p "user=Username: "
+    set /p "pass=Password: "
+    python main.py "%url%" --username "!user!" --password "!pass!" --authorized --pdf
+)
+if "%auth_type%"=="3" (
+    set /p "token=Bearer token: "
+    python main.py "%url%" --auth-header "Authorization: Bearer !token!" --authorized --pdf
+)
 pause
 goto menu
 
-:list_methods
-python main.py --list-methodologies
-echo.
+:sast_scan
+set /p "src=Source code directory: "
+if "%src%"=="" goto sast_scan
+python main.py --source "%src%" --sarif --authorized
+pause
+goto menu
+
+:combined_scan
+set /p "url=Target URL: "
+if "%url%"=="" goto combined_scan
+set /p "src=Source code directory: "
+if "%src%"=="" goto combined_scan
+python main.py "%url%" --source "%src%" --combined --deep --validate --headless --pdf --authorized
+pause
+goto menu
+
+:cicd_scan
+set /p "src=Source directory for CI/CD SARIF scan: "
+if "%src%"=="" goto cicd_scan
+if not exist "reports\sarif" mkdir reports\sarif
+python main.py --source "%src%" --sarif --output .\reports\sarif --authorized
+echo [+] SARIF written to .\reports\sarif\
+pause
+goto menu
+
+:sbom
+python main.py --sbom --authorized
 pause
 goto menu
 
 :interactive
 python main.py --interactive
-echo.
-pause
 goto menu

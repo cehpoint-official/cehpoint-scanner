@@ -101,5 +101,14 @@ REPO:  {BRAND['repo']}
                         help='Active exploit validation (use --no-validate to disable)')
     parser.add_argument('--headless', action=argparse.BooleanOptionalAction, default=True,
                         help='Headless browser (use --no-headless to disable)')
+    parser.add_argument('--scope', action='append', default=[],
+                        help='Restrict scanning to these hosts (repeat flag for multiple). '
+                             'Default: only the target host.')
+    parser.add_argument('--exclude', action='append', default=[],
+                        help='Skip URLs matching this substring/regex (repeat flag for multiple)')
+    parser.add_argument('--rate-limit', type=float, default=0.0,
+                        help='Max requests per second per host (0 = no limit). '
+                             'Use this for production scans to avoid DoS-ing clients.')
+    parser.add_argument('--scan-id', help='Unique ID for this scan run (used in report filenames)')
     parser.add_argument('--version', action='version', version=f'v{BRAND["version"]}')
     return parser
