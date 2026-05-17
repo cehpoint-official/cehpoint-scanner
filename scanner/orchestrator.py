@@ -69,7 +69,7 @@ class ScanOrchestrator:
         self.ai_analysis = None
         self.advanced_recon_data = {}
         self.fuzzer_data = {}
-        self.infrastructure = InfrastructureManager()
+        self.infrastructure = InfrastructureManager({"rate_limit": self.rate_limit})
         self.live_detail = 'Initializing...'
         self.live_findings_count = 0
         self.live_last_finding = ''
