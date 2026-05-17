@@ -3,7 +3,7 @@ BRAND = {
     'author': 'Jit Banerjee',
     'github': 'colourfulhacker',
     'tool': 'Cehpoint Enterprise Security Scanner',
-    'version': '5.1',
+    'version': '5.3',
     'tagline': 'Enterprise-Grade Autonomous Penetration Testing Platform',
     'subtag': 'OWASP Top 10 | ASVS | WSTG | NIST SP 800-115 | PTES | OSSTMM | PCI DSS | GDPR | HIPAA | SOC2',
     'email': 'jit@cehpoint.co.in',

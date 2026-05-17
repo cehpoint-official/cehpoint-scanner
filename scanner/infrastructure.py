@@ -111,6 +111,7 @@ class InfrastructureManager:
             "rotate_on_request": True,
             "verify_ssl": False,
             "adaptive_rate_limit": True,
+            "rate_limit": 0.0,
         }
         if config:
             self.config.update(config)
@@ -118,7 +119,10 @@ class InfrastructureManager:
         self._current_ua = random.choice(USER_AGENTS)
         self._consecutive_429 = 0
         self._consecutive_ok = 0
-        self.rate_limiter = TokenBucket()
+        r_limit = self.config.get("rate_limit", 0.0)
+        if r_limit <= 0:
+            r_limit = 10000.0  # Effectively no limit
+        self.rate_limiter = TokenBucket(rate=r_limit, burst=int(max(r_limit * 2, 20)))
 
     def set_proxy(self, proxy_url: str):
         parsed = urlparse(proxy_url)
@@ -207,6 +211,7 @@ class InfrastructureManager:
         }
 
     def waf_bypass_request(self, method: str, url: str, **kwargs) -> requests.Response:
+        self.wait_for_rate_limit()
         headers = kwargs.pop("headers", {})
         headers.update(self.rate_limit_bypass_headers())
         headers.update(self._waf_bypass_headers())
@@ -222,6 +227,7 @@ class InfrastructureManager:
 
     def request(self, method: str, url: str, **kwargs) -> requests.Response:
         session = self.get_session()
+        self.wait_for_rate_limit()
         bypass_headers = self.rate_limit_bypass_headers()
         combined = kwargs.pop("headers", {})
         combined.update(bypass_headers)
