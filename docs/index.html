@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Cehpoint Enterprise Security Scanner v5.3 — Developer Documentation</title>
+<title>Cehpoint Enterprise Security Scanner v5.3.1 — Developer Documentation</title>
 <style>
   :root {
     --blue-900: #0a1628;
@@ -390,7 +390,7 @@
     <div class="sidebar-header">
       <h1>Cehpoint Enterprise Security Scanner</h1>
       <div class="sub">Developer Documentation</div>
-      <div class="version">v5.3 &middot; github.com/cehpoint-official/cehpoint-scanner</div>
+      <div class="version">v5.3.1 &middot; github.com/cehpoint-official/cehpoint-scanner</div>
     </div>
   <div class="sidebar-nav">
     <div class="section-label">Getting Started</div>
@@ -406,7 +406,7 @@
     <a href="#configuration">Configuration</a>
 
     <div class="section-label">Analysis</div>
-    <a href="#changelog">Changelog (v5.3)</a>
+    <a href="#changelog">Changelog (v5.3.1)</a>
     <a href="#safety">Scope &amp; Safety</a>
     <a href="#strengths">Strengths</a>
     <a href="#weaknesses">AI &amp; Playwright Capabilities</a>
@@ -417,7 +417,7 @@
 
 <div class="main" id="main-content" role="main">
   <div class="topbar">
-    <h2>Cehpoint Enterprise Security Scanner <span class="badge">v5.3</span></h2>
+    <h2>Cehpoint Enterprise Security Scanner <span class="badge">v5.3.1</span></h2>
   </div>
 
   <div class="content">
@@ -558,7 +558,7 @@
 │   └── helpers.py                   # URL validation, severity enum, safe_tpe,
 │                                    # StructuredLogger (JSON-formatted logs)
 │
-├── tests/                           # 78 passing unit tests + integration suite
+├── tests/                           # 83 passing unit tests + integration suite
 │   ├── conftest.py                  # Pytest fixtures (sample findings, mock response)
 │   ├── test_helpers.py              # URL validation, severity enum, thread pool
 │   ├── test_main.py                 # CLI parser flags (positional, defaults, scope, rate-limit)
@@ -818,12 +818,14 @@ python main.py https://app.client.com \
       </div>
 
       <div class="card">
-        <div class="card-title">&#9201; Rate limiting</div>
-        <p>Pass <code>--rate-limit N</code> to cap requests per second per host. The scanner uses a token-bucket limiter (see <code>scanner/infrastructure.py</code>) so bursts are smoothed rather than dropped. Recommended values:</p>
+        <div class="card-title">&#9201; Rate limiting <span class="tag badge-good">Fixed v5.3.1</span></div>
+        <p>Pass <code>--rate-limit N</code> to cap requests per second across the entire scan. v5.3.1 installs a single process-wide <code>TokenBucket</code> by monkey-patching <code>requests.Session.send</code> exactly once at scan start &mdash; so every <code>requests.Session()</code> in the scanner (and there are many: one per scanner module) is forced through the same bucket without any per-module refactor.</p>
+        <p>This matters because v5.3.0 only throttled traffic that went through <code>InfrastructureManager</code>, but in practice that's only 2 call sites &mdash; the actual scan traffic bypassed the limiter. A regression test (<code>tests/test_infrastructure.py::TestGlobalRateLimitPatch</code>) now wall-clocks the bucket on every CI run.</p>
+        <p>Recommended values:</p>
         <ul>
           <li><strong>Bug bounty / shared infrastructure</strong>: <code>--rate-limit 5</code> &mdash; conservative; below most rate-limiting thresholds</li>
           <li><strong>Authorized client production</strong>: <code>--rate-limit 10</code> &mdash; moderate; safe for most platforms</li>
-          <li><strong>Authorized staging / dedicated host</strong>: <code>--rate-limit 0</code> &mdash; uncapped; fastest scan</li>
+          <li><strong>Authorized staging / dedicated host</strong>: <code>--rate-limit 0</code> &mdash; uncapped, default; fastest scan</li>
         </ul>
       </div>
 
@@ -1593,10 +1595,16 @@ Phase 12 │ ai_analysis         │ OpenRouter AI analysis (if enabled)
 
     <!-- ============================== CHANGELOG ============================== -->
     <section id="changelog" class="section">
-      <h2>Changelog — v5.3 <span class="tag badge-good">Latest Release</span></h2>
+      <h2>Changelog — v5.3.1 <span class="tag badge-good">Latest Release</span></h2>
 
       <div class="alert alert-good">
-        <strong>v5.3 &mdash; AI + Playwright capability pass.</strong> Closes every "limitation" v5.2 honestly listed. Business-logic flaws are now proposed by the LLM and executed safely. Stored XSS is confirmed in a real Chromium tab. Multi-step / SSO logins use Playwright when <code>requests</code> can't reach the form. AI false-positive triage runs after every scan. A pre-flight health check probes every subsystem so failures show up before the scan, not during it. 78 passing unit tests (up from 61).
+        <strong>v5.3.1 &mdash; Rate-limit actually applies now.</strong> An audit found that the v5.3 <code>--rate-limit</code> flag only throttled traffic going through <code>InfrastructureManager.request()</code> &mdash; which is just 2 call sites in the orchestrator. The actual scan traffic from the 16 individual scanner modules (each creating its own <code>requests.Session</code>) bypassed the limiter entirely. Fixed by installing a process-wide token bucket via a one-time monkey-patch of <code>requests.Session.send</code> at scan start. 5 new wall-clock-verified regression tests guard against this regressing again. <strong>83 passing unit tests</strong> (up from 78).
+      </div>
+
+      <h2 style="margin-top:32px">v5.3</h2>
+
+      <div class="alert alert-good">
+        <strong>v5.3 &mdash; AI + Playwright capability pass.</strong> Closes every "limitation" v5.2 honestly listed. Business-logic flaws are now proposed by the LLM and executed safely. Stored XSS is confirmed in a real Chromium tab. Multi-step / SSO logins use Playwright when <code>requests</code> can't reach the form. AI false-positive triage runs after every scan. A pre-flight health check probes every subsystem so failures show up before the scan, not during it. <code>--rate-limit</code> is enforced process-wide via a one-time <code>requests.Session.send</code> patch so every scanner module honours it. 83 passing unit tests (up from 61).
       </div>
 
       <div class="card">
