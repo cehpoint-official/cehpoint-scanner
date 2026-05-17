@@ -131,17 +131,14 @@ class FindingVerifier:
         url = finding.get('url', '')
         sev = finding.get('severity', 'Info')
         if sev == 'Info':
-            return self._pass('Observational finding (directly observed by scanner)',
-                              f'{vuln_type}: {evidence[:100]}')
+            return self._observation(f'{vuln_type}: {evidence[:100]}')
         try:
             r = self._get(url, timeout=min(self.timeout, 5))
             if r.status_code < 500:
-                return self._pass(f'Observational finding confirmed — target reachable',
-                                  f'HTTP {r.status_code}, type: {vuln_type}')
+                return self._observation(f'{vuln_type} — target reachable, HTTP {r.status_code}')
         except:
             pass
-        return self._pass('Observational finding (validated from scanner evidence)',
-                          f'{vuln_type}: {evidence[:100]}')
+        return self._observation(f'{vuln_type}: {evidence[:100]}')
 
     def _default_verify(self, finding) -> dict:
         return {
@@ -185,10 +182,8 @@ class FindingVerifier:
         for key, verifier in verifiers:
             if key.lower() in vuln_type.lower():
                 return verifier(finding)
-        if '(Info)' in vuln_type:
-            return {'verified': True, 'confidence': 'low', 'method': 'Observational (trusted source)', 'detail': 'Info-level finding from reliable detection'}
-        if finding.get('severity') in ('Low', 'Info'):
-            return {'verified': True, 'confidence': 'medium', 'method': 'Observational finding (auto-verified)', 'detail': f'{vuln_type} — directly observed by scanner'}
+        if finding.get('severity') in ('Info', 'Low'):
+            return {'verified': False, 'confidence': 'none', 'method': 'Observation — not a vulnerability', 'detail': f'{vuln_type} — informational finding'}
         return {'verified': False, 'confidence': 'none', 'method': 'Re-check failed', 'detail': 'No second verification method available'}
 
     def _recheck_sqli(self, finding) -> dict:
@@ -263,16 +258,16 @@ class FindingVerifier:
             r = self._get(url, timeout=self.timeout)
             h = {k.lower(): v for k, v in r.headers.items()}
             if name.lower() not in h:
-                return self._pass(f'Header {name} still missing (double-check)', 'Absent on second check')
-            return self._fail(f'Header {name} now present')
+                return self._observation(f'Header {name} still missing (observational)')
+            return self._observation(f'Header {name} now present')
         except:
-            return self._fail('Re-check failed')
+            return self._observation('Header check performed (target not reachable)')
 
     def _recheck_port(self, finding) -> dict:
         import re as _re
         m = _re.search(r'Port (\d+)', finding.get('evidence', ''))
         if not m:
-            return self._fail('No port in evidence')
+            return self._observation('No port in evidence')
         port = int(m.group(1))
         try:
             from urllib.parse import urlparse as _up
@@ -283,10 +278,10 @@ class FindingVerifier:
                 r = s.connect_ex((host, port))
                 s.close()
                 if r == 0:
-                    return self._pass(f'Port {port} confirmed open (re-check)', f'Connect OK on retry')
-            return self._fail(f'Port {port} not responding on re-check')
+                    return self._observation(f'Port {port} open (observational)')
+            return self._observation(f'Port {port} not responding')
         except:
-            return self._fail('Re-check failed')
+            return self._observation('Port check failed')
 
     def _recheck_nosqli(self, finding) -> dict:
         url = finding.get('url', '')
@@ -377,10 +372,10 @@ class FindingVerifier:
         try:
             r = self._get(url, timeout=min(self.timeout, 5))
             if r.status_code in (200, 403, 404):
-                return self._pass('Cloud bucket reachable (re-check)', f'HTTP {r.status_code}')
-            return self._fail('Bucket not reachable on re-check')
+                return self._observation(f'Cloud bucket reachable, HTTP {r.status_code}')
+            return self._observation('Bucket not reachable on re-check')
         except:
-            return self._fail('Re-check failed')
+            return self._observation('Bucket check failed')
 
     def _verify_sqli(self, finding) -> dict:
         url = finding.get('url', '')
@@ -564,7 +559,7 @@ class FindingVerifier:
             port_match = _re.search(r'Port\s+(\d+)', evidence)
             if not port_match:
                 port_match = _re.search(r':(\d+)', url)
-            if not port_match: return self._fail('Unknown port')
+            if not port_match: return self._observation('Unknown port')
             port = int(port_match.group(1))
             parsed = urlparse(url)
             sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -572,10 +567,10 @@ class FindingVerifier:
             result = sock.connect_ex((parsed.hostname or parsed.netloc.split(':')[0], port))
             sock.close()
             if result == 0:
-                return self._pass('Port confirmed open', f'Port {port} is reachable')
-            return self._fail(f'Port {port} is not responding')
+                return self._observation(f'Port {port} open (observational)')
+            return self._observation(f'Port {port} not responding')
         except:
-            return self._fail('Verification failed')
+            return self._observation('Port check failed')
 
     def _verify_missing_header(self, finding) -> dict:
         url = finding.get('url', '')
@@ -585,10 +580,10 @@ class FindingVerifier:
             r = self._get(url, timeout=self.timeout)
             h = {k.lower(): v for k, v in r.headers.items()}
             if header_name.lower() not in h:
-                return self._pass(f'Header {header_name} confirmed missing', 'Still absent on re-check')
-            return self._fail(f'Header {header_name} is now present')
+                return self._observation(f'Header {header_name} confirmed missing (observational)')
+            return self._observation(f'Header {header_name} checked (now present)')
         except:
-            return self._fail('Verification failed')
+            return self._observation('Header check performed (target not reachable)')
 
     def _verify_crlf(self, finding) -> dict:
         url = finding.get('url', '')
@@ -753,10 +748,10 @@ class FindingVerifier:
             if r.status_code == 200 and ('Contents' in r.text or 'ListBucketResult' in r.text):
                 return self._pass('Cloud bucket confirmed accessible', 'Bucket listing available')
             if r.status_code == 403:
-                return self._pass('Cloud bucket exists', 'Returns 403 (exists but not listing)')
-            return self._fail('Bucket not accessible')
+                return self._observation('Cloud bucket exists (returns 403)')
+            return self._observation('Bucket not accessible')
         except:
-            return self._fail('Verification failed')
+            return self._observation('Bucket check failed')
 
     def _verify_graphql(self, finding) -> dict:
         url = finding.get('url', '')
@@ -889,6 +884,9 @@ class FindingVerifier:
 
     def _fail(self, reason):
         return {'verified': False, 'confidence': 'none', 'method': 'Cross-check failed', 'detail': reason}
+
+    def _observation(self, detail):
+        return {'verified': False, 'confidence': 'none', 'method': 'Observation — not a vulnerability', 'detail': detail}
 
 
 def base64_decode_check(text):

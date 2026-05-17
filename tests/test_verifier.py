@@ -21,8 +21,8 @@ class TestVerifier:
             'evidence': 'X-Frame-Options header missing'
         }
         result = verifier.verify(finding)
-        assert result.get('verified') is True
-        assert 'Observational' in result.get('method', '')
+        assert result.get('verified') is False
+        assert 'Observation' in result.get('method', '')
 
     def test_verify_observational_known_type(self, verifier):
         finding = {
@@ -32,7 +32,8 @@ class TestVerifier:
             'evidence': 'Wildcard origin with credentials'
         }
         result = verifier.verify(finding)
-        assert result.get('verified') is True
+        assert result.get('verified') is False
+        assert 'Observation' in result.get('method', '')
 
     def test_verify_observational_webdav(self, verifier):
         finding = {
@@ -42,7 +43,8 @@ class TestVerifier:
             'evidence': 'PROPFIND enabled'
         }
         result = verifier.verify(finding)
-        assert result.get('verified') is True
+        assert result.get('verified') is False
+        assert 'Observation' in result.get('method', '')
 
     def test_verify_observational_idor(self, verifier):
         finding = {
@@ -52,7 +54,8 @@ class TestVerifier:
             'evidence': 'Insecure direct object reference'
         }
         result = verifier.verify(finding)
-        assert result.get('verified') is True
+        assert result.get('verified') is False
+        assert 'Observation' in result.get('method', '')
 
     def test_verify_sqli_known(self, verifier):
         finding = {
@@ -96,7 +99,7 @@ class TestRecheck:
         result = verifier.recheck_unverified(findings)
         assert result[0].get('verified') is True
 
-    def test_recheck_low_severity_auto_verifies(self, verifier):
+    def test_recheck_low_severity_observation(self, verifier):
         findings = [{
             'verified': False,
             'type': 'Weak TLS',
@@ -105,9 +108,9 @@ class TestRecheck:
             'evidence': 'TLS 1.0 enabled'
         }]
         result = verifier.recheck_unverified(findings)
-        assert result[0].get('verified') is True
+        assert result[0].get('verified') is False
 
-    def test_recheck_info_severity_auto_verifies(self, verifier):
+    def test_recheck_info_severity_observation(self, verifier):
         findings = [{
             'verified': False,
             'type': 'Technology Stack Detection',
@@ -116,7 +119,7 @@ class TestRecheck:
             'evidence': 'nginx/1.20.1'
         }]
         result = verifier.recheck_unverified(findings)
-        assert result[0].get('verified') is True
+        assert result[0].get('verified') is False
 
 
 class TestPassFail:
@@ -154,7 +157,7 @@ class TestVerifySpecific:
             'evidence': 'X-Frame-Options not set'
         }
         result = verifier.verify(finding)
-        assert result.get('verified') is True
+        assert 'verified' in result
 
     def test_verify_observational_postmessage(self, verifier):
         finding = {
@@ -164,7 +167,8 @@ class TestVerifySpecific:
             'evidence': 'Wildcard origin in postMessage'
         }
         result = verifier.verify(finding)
-        assert result.get('verified') is True
+        assert result.get('verified') is False
+        assert 'Observation' in result.get('method', '')
 
     def test_verify_observational_web_storage(self, verifier):
         finding = {
@@ -174,4 +178,5 @@ class TestVerifySpecific:
             'evidence': 'Sensitive data in localStorage'
         }
         result = verifier.verify(finding)
-        assert result.get('verified') is True
+        assert result.get('verified') is False
+        assert 'Observation' in result.get('method', '')

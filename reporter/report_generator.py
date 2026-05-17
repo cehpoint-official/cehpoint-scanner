@@ -1263,13 +1263,21 @@ class ReportGenerator:
 
     def _gen_summary(self):
         s = {k: 0 for k in self.COLORS}
-        for f in self.all_findings:
+        for f in self.vulnerabilities:
             sev = f.get('severity', 'Info')
             if sev in s: s[sev] += 1
         return s
 
+    @property
+    def vulnerabilities(self):
+        return [f for f in self.all_findings if f.get('category') != 'observation']
+
+    @property
+    def observations(self):
+        return [f for f in self.all_findings if f.get('category') == 'observation']
+
     def _calc_score(self, s):
-        w = {'Critical': 25, 'High': 15, 'Medium': 10, 'Low': 5, 'Info': 1}
+        w = {'Critical': 25, 'High': 15, 'Medium': 10, 'Low': 5}
         total = sum(count * w.get(sev, 1) for sev, count in s.items())
         return max(0, min(100, 100 - total))
 
@@ -1322,6 +1330,7 @@ class ReportGenerator:
         if findings_with_idx is None:
             findings_with_idx = list(enumerate(self.all_findings, 1))
         total = sum(summary.values())
+        obs_count = len(self.observations)
         sev_order = ['Critical', 'High', 'Medium', 'Low', 'Info']
         sev_colors = self.COLORS
 
@@ -1329,9 +1338,11 @@ class ReportGenerator:
             f'<span class="sev-dot"><span class="dot" style="background:{sev_colors[s]}"></span>{s}: {summary.get(s,0)}</span>'
             for s in sev_order
         )
+        if obs_count:
+            breakdown += f'<span class="sev-dot" style="opacity:0.6;"><span class="dot" style="background:var(--text3)"></span>Observations: {obs_count}</span>'
 
         top5 = ''
-        critical_high = [f for f in self.all_findings if f.get('severity') in ('Critical', 'High')]
+        critical_high = [f for f in self.vulnerabilities if f.get('severity') in ('Critical', 'High')]
         for idx, f in enumerate(critical_high[:5], 1):
             sev = f.get('severity', 'Info')
             color = sev_colors.get(sev, '#64748b')
@@ -1864,7 +1875,7 @@ class SecurityReportGenerator:
         return s
 
     def _calc_score(self, s):
-        w = {'Critical': 25, 'High': 15, 'Medium': 10, 'Low': 5, 'Info': 1}
+        w = {'Critical': 25, 'High': 15, 'Medium': 10, 'Low': 5}
         total = sum(count * w.get(sev, 1) for sev, count in s.items())
         return max(0, min(100, 100 - total))
 
@@ -2020,10 +2031,11 @@ class SecurityReportGenerator:
 </div>'''
 
     def _render_findings_table(self, all_findings, findings_with_idx):
-        if not all_findings:
+        vulns = [p for p in findings_with_idx if p[1].get('category') != 'observation']
+        if not vulns:
             return ''
         rows = ''
-        for i, f in findings_with_idx:
+        for i, f in vulns:
             sev = f.get('severity', 'Info')
             color = self.COLORS.get(sev, '#64748b')
             cvss = f.get('cvss', {})
@@ -2044,15 +2056,15 @@ class SecurityReportGenerator:
 <td class="desc-cell" title="{desc}">{desc}</td>
 </tr>'''
         sels = '<option value="all">All</option>'
-        for s in ['Critical', 'High', 'Medium', 'Low', 'Info']:
+        for s in ['Critical', 'High', 'Medium', 'Low']:
             sels += f'<option value="{s}">{s}</option>'
         return f'''<div class="findings-table-wrap">
 <h3>
-<span>All Findings Summary</span>
+<span>Vulnerabilities Summary</span>
 <div class="table-controls">
 <input type="text" id="tableSearch" placeholder="Search table..." oninput="filterTable()" style="background:var(--bg3);border:1px solid var(--border);color:var(--text);padding:6px 12px;border-radius:6px;font-size:0.82em;">
 <select id="tableSevFilter" onchange="filterTable()">{sels}</select>
-<span class="findings-count" id="tableCount">Showing {len(all_findings)} findings</span>
+<span class="findings-count" id="tableCount">Showing {len(vulns)} findings</span>
 </div>
 </h3>
 <table class="findings-table" id="findingsTable">
@@ -2193,11 +2205,17 @@ class SecurityReportGenerator:
         return html + '</div>'
 
     def _render_findings(self, all_findings):
-        if not all_findings:
-            return '<div style="background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:30px;text-align:center;"><p style="color:var(--success);font-size:1.1em;">No vulnerabilities identified.</p></div>'
+        vulnerabilities = [f for f in all_findings if f.get('category') != 'observation']
+        observations = [f for f in all_findings if f.get('category') == 'observation']
 
         html = ''
-        for i, f in enumerate(all_findings, 1):
+        if not vulnerabilities and not observations:
+            return '<div style="background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:30px;text-align:center;"><p style="color:var(--success);font-size:1.1em;">No vulnerabilities identified.</p></div>'
+
+        if not vulnerabilities:
+            html += '<div style="background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:30px;text-align:center;"><p style="color:var(--success);font-size:1.1em;">No vulnerabilities identified.</p></div>'
+
+        for i, f in enumerate(vulnerabilities, 1):
             sev = f.get('severity', 'Info')
             cat = f.get('category', 'web')
             cvss = f.get('cvss', {})
@@ -2263,6 +2281,26 @@ class SecurityReportGenerator:
                 html += '<div class="section"><h4>Compliance</h4><p>' + ' '.join(f'<span class="tag">{html_escape(c)}</span>' for c in f['compliance']) + '</p></div>'
 
             html += '</div></div>'
+
+        observations = [f for f in all_findings if f.get('category') == 'observation']
+        if observations:
+            html += '<div class="chart-section"><h3 style="color:var(--text2);">\u2139\ufe0f Observations &mdash; Informational, not vulnerabilities</h3>'
+            html += '<p style="color:var(--text2);font-size:0.85em;margin-bottom:12px;">These items are informational findings detected during the scan. They are not security vulnerabilities but are recorded for awareness.</p>'
+            for i, f in enumerate(observations, 1):
+                sev = f.get('severity', 'Info')
+                color = self.COLORS.get(sev, '#64748b')
+                html += f'''<div class="finding show" data-severity="{sev}" data-category="observation">
+<div class="finding-header" style="opacity:0.7;">
+<span class="type">#{i} {html_escape(f.get("type","Unknown"))}</span>
+<span class="badge" style="background:{color};color:#fff">{sev}</span>
+<span class="tag">Observation</span>
+</div>
+<div class="finding-body">
+<div class="section"><h4>Description</h4><p>{html_escape(f.get("description",""))}</p></div>
+{f'<div class="section"><h4>Evidence</h4><div class="code">{html_escape(f["evidence"])}</div></div>' if f.get('evidence') else ''}
+</div></div>'''
+            html += '</div>'
+
         return html
 
     def _render_crawl(self, crawl_results):

@@ -3,11 +3,14 @@ from core.branding import BRAND, COLORS, SEVERITY_SYMBOLS
 
 
 def show_results_summary(results, status):
-    findings = results['findings']
-    stats = {'Critical': 0, 'High': 0, 'Medium': 0, 'Low': 0, 'Info': 0}
-    for f in findings:
+    findings = results.get('findings', [])
+    observations = results.get('observations', [])
+    vulnerabilities = results.get('vulnerabilities', [f for f in findings if f.get('category') != 'observation'])
+    stats = {'Critical': 0, 'High': 0, 'Medium': 0}
+    for f in vulnerabilities:
         sev = f.get('severity', 'Info')
         if sev in stats: stats[sev] += 1
+    obs_count = len(observations)
     duration = results.get('duration', 0)
 
     if RICH_AVAIL:
@@ -15,14 +18,15 @@ def show_results_summary(results, status):
         t = Table(box=box.SIMPLE_HEAVY, show_header=False, title=None, padding=(0, 2))
         t.add_column(style='bold', width=14)
         t.add_column(style='bold', justify='right')
-        sev_order = [('Critical', 'red'), ('High', 'orange1'), ('Medium', 'yellow'),
-                     ('Low', 'blue'), ('Info', 'white')]
+        sev_order = [('Critical', 'red'), ('High', 'orange1'), ('Medium', 'yellow')]
         for sev, color in sev_order:
             count = stats.get(sev, 0)
             symbol = SEVERITY_SYMBOLS.get(sev, '')
             t.add_row(f'[{color}]{symbol} {sev}[/]', str(count))
         t.add_row('', '')
-        t.add_row('[bold]Total Findings[/]', f'[bold]{len(findings)}[/]')
+        t.add_row('[bold]Vulnerabilities[/]', f'[bold]{len(vulnerabilities)}[/]')
+        if obs_count:
+            t.add_row('[dim]Observations (not vulns)[/]', f'[dim]{obs_count}[/]')
         t.add_row('[dim]Duration[/]', f'[dim]{duration:.1f}s[/]')
         console.print()
         console.print(Panel(Align.center(t), title=f'[{COLORS["accent"]}]Vulnerability Summary[/]',
@@ -69,8 +73,9 @@ def show_results_summary(results, status):
         console.print()
     else:
         print(f'\nCritical: {stats.get("Critical",0)} | High: {stats.get("High",0)} | '
-              f'Medium: {stats.get("Medium",0)} | Low: {stats.get("Low",0)} | '
-              f'Info: {stats.get("Info",0)} | Total: {len(findings)}')
+              f'Medium: {stats.get("Medium",0)}')
+        if obs_count:
+            print(f'Observations: {obs_count}')
         print(f'Duration: {duration:.1f}s')
 
 
