@@ -220,12 +220,14 @@ class DocxReportGenerator:
     def _add_detailed_findings(self):
         self.doc.add_heading('4. Detailed Findings', level=1)
 
-        if not self.all_findings:
-            self.doc.add_paragraph('No vulnerabilities were identified.')
-            return
+        vulnerabilities = [f for f in self.all_findings if f.get('category') != 'observation']
+        observations = [f for f in self.all_findings if f.get('category') == 'observation']
 
-        for i, f in enumerate(self.all_findings, 1):
-            sev = f.get('severity', 'Info')
+        if not vulnerabilities:
+            self.doc.add_paragraph('No vulnerabilities were identified.')
+        else:
+            for i, f in enumerate(vulnerabilities, 1):
+                sev = f.get('severity', 'Info')
             self.doc.add_heading(f'{i}. {f.get("type", "Unknown")} [{sev}]', level=2)
 
             info = [
@@ -278,6 +280,16 @@ class DocxReportGenerator:
                 p.add_run(', '.join(f['compliance']))
 
             self.doc.add_paragraph('')
+
+        if observations:
+            self.doc.add_heading('5. Observations (Not Vulnerabilities)', level=2)
+            self.doc.add_paragraph('The following items are informational findings detected during the scan. '
+                                   'They are not security vulnerabilities but are recorded for awareness.')
+            for i, f in enumerate(observations, 1):
+                p = self.doc.add_paragraph()
+                run = p.add_run(f'{i}. {f.get("type", "Unknown")}')
+                run.bold = True
+                self.doc.add_paragraph(f'   Description: {f.get("description", "")}')
 
     def _add_compliance_section(self):
         self.doc.add_heading('5. Compliance Assessment', level=1)
@@ -352,15 +364,14 @@ class DocxReportGenerator:
         run.font.color.rgb = RGBColor(0xcc, 0x00, 0x00)
 
     def _generate_summary(self):
+        vulnerabilities = [f for f in self.all_findings if f.get('category') != 'observation']
+        observations = [f for f in self.all_findings if f.get('category') == 'observation']
         s = {'Critical': 0, 'High': 0, 'Medium': 0, 'Low': 0, 'Info': 0}
-        for f in self.all_findings:
+        for f in vulnerabilities:
             sev = f.get('severity', 'Info')
-            if sev in s:
-                s[sev] += 1
-        return s
-
-    def _calc_score(self, summary):
-        weights = {'Critical': 25, 'High': 15, 'Medium': 10, 'Low': 5, 'Info': 1}
+            if sev in s: s[sev] += 1
+        total = sum(s.values())
+        weights = {'Critical': 25, 'High': 15, 'Medium': 10, 'Low': 5}
         total = sum(count * weights.get(sev, 1) for sev, count in summary.items())
         return max(0, min(100, 100 - total))
 

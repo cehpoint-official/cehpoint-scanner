@@ -176,6 +176,9 @@ class ScanOrchestrator:
         self.verification_stats['unverified'] = len(self.all_findings) - self.verification_stats['verified']
         self.verification_stats['total'] = len(self.all_findings)
 
+        self.vulnerabilities = [f for f in self.all_findings if f.get('category') != 'observation']
+        self.observations = [f for f in self.all_findings if f.get('category') == 'observation']
+
         if self.headless_browser:
             try:
                 import asyncio
@@ -189,6 +192,8 @@ class ScanOrchestrator:
         elapsed = time.time() - start_time
         results = {
             'findings': self.all_findings,
+            'vulnerabilities': self.vulnerabilities,
+            'observations': self.observations,
             'crawl_results': self.crawl_results,
             'recon': self.recon_data,
             'network': self.network_data,
@@ -644,31 +649,41 @@ class ScanOrchestrator:
 
     def _add_finding(self, vuln_type, severity, url, description, evidence='',
                      methodology_tags=None, evidence_full=None, extra=None):
-        base_type = self._resolve_base_type(vuln_type)
-        cvss = cvss_calc.auto_score(base_type)
-        risk = RiskAssessment.assess(cvss['score'])
+        is_observation = severity in ('Info',)
 
-        poc = None
-        try:
-            poc = ExploitEngine.generate_poc(vuln_type, {
-                'url': url,
-                'param': extra.get('param', '') if extra else '',
-                'evidence': evidence[:200],
-                'engine': extra.get('engine', '') if extra else '',
+        if not is_observation:
+            base_type = self._resolve_base_type(vuln_type)
+            cvss = cvss_calc.auto_score(base_type)
+            risk = RiskAssessment.assess(cvss['score'])
+            poc = None
+            try:
+                poc = ExploitEngine.generate_poc(vuln_type, {
+                    'url': url,
+                    'param': extra.get('param', '') if extra else '',
+                    'evidence': evidence[:200],
+                    'engine': extra.get('engine', '') if extra else '',
+                })
+            except:
+                poc = ExploitEngine._generic_poc(vuln_type, {'url': url, 'evidence': evidence[:200]})
+            verification = self.verifier.verify({
+                'type': vuln_type, 'url': url, 'evidence': evidence[:300],
+                'payload': extra.get('payload', '') if extra else '',
+                'severity': severity,
             })
-        except:
-            poc = ExploitEngine._generic_poc(vuln_type, {'url': url, 'evidence': evidence[:200]})
-
-        verification = self.verifier.verify({
-            'type': vuln_type, 'url': url, 'evidence': evidence[:300],
-            'payload': extra.get('payload', '') if extra else '',
-            'severity': severity,
-        })
-        self.verification_stats['total'] += 1
-        if verification.get('verified'):
-            self.verification_stats['verified'] += 1
+            self.verification_stats['total'] += 1
+            if verification.get('verified'):
+                self.verification_stats['verified'] += 1
+            else:
+                self.verification_stats['unverified'] += 1
         else:
-            self.verification_stats['unverified'] += 1
+            base_type = vuln_type
+            cvss = {'score': 0.0, 'vector': 'N/A'}
+            risk = {'level': 'None', 'score': 0, 'description': 'Informational observation'}
+            poc = {'name': 'Observation', 'risk_score': 'None', 'exploit_code': '',
+                   'curl_command': '', 'reproduction_steps': [], 'impact': '',
+                   'remediation': []}
+            verification = {'verified': False, 'confidence': 'none',
+                            'method': 'Observation', 'detail': 'Informational finding — not a vulnerability'}
 
         finding = {
             'type': vuln_type,
@@ -679,19 +694,11 @@ class ScanOrchestrator:
             'methodology': methodology_tags or ['OWASP Top 10'],
             'cvss': cvss,
             'risk_assessment': risk,
-            'business_impact': BUSINESS_IMPACT.get(base_type, 'Security vulnerability requiring remediation'),
-            'remediation': REMEDIATION.get(base_type, ['Review and apply security best practices']),
-            'compliance': COMPLIANCE_MAP.get(base_type, ['OWASP Top 10']),
-            'poc': {
-                'name': poc.get('name', 'Proof of Concept'),
-                'risk_score': poc.get('risk_score', 'High'),
-                'exploit_code': poc.get('exploit_code', ''),
-                'curl_command': poc.get('curl_exploit', ''),
-                'reproduction_steps': poc.get('reproduction', []),
-                'impact': poc.get('impact', ''),
-                'remediation': poc.get('remediation', []),
-            },
-            'category': 'web_scan',
+            'business_impact': 'Informational — no direct business impact' if is_observation else BUSINESS_IMPACT.get(base_type, 'Security vulnerability requiring remediation'),
+            'remediation': ['No action required — informational finding'] if is_observation else REMEDIATION.get(base_type, ['Review and apply security best practices']),
+            'compliance': [] if is_observation else COMPLIANCE_MAP.get(base_type, ['OWASP Top 10']),
+            'poc': poc,
+            'category': 'observation' if is_observation else 'vulnerability',
             'verified': verification.get('verified', False),
             'verification': verification,
             'timestamp': datetime.now().isoformat(),

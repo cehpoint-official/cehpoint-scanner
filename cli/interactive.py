@@ -103,7 +103,7 @@ def interactive_menu(proxy=None):
         if Confirm.ask('[bold cyan]View finding details?', default=False):
             sev = Prompt.ask('[bold cyan]Filter by severity',
                             choices=['All', 'Critical', 'High', 'Medium', 'Low', 'Info'],
-                            default='All')
+                            default='Medium')
             show_finding_details(findings, None if sev == 'All' else sev)
 
     console.print(f'\n[bold green]Audit complete in {status.get("elapsed", 0):.1f}s[/]')
