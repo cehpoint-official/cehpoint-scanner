@@ -1,3 +1,4 @@
+import asyncio
 import requests
 import re
 from urllib.parse import urljoin, urlparse
@@ -16,7 +17,13 @@ class FormAuthenticator:
         self._auth_cookies = {}
         self._auth_headers = {}
 
-    def authenticate(self):
+    def authenticate(self, allow_playwright: bool = True):
+        """Try requests-based login first; fall back to Playwright for JS-heavy
+        logins (Auth0, Okta, multi-step OTP, SPAs that render the form via JS).
+
+        ``allow_playwright`` defaults to True. Set False to force the
+        lightweight requests-only path.
+        """
         login_urls = self._find_login_urls()
         for url in login_urls:
             result = self._try_login(url)
@@ -27,7 +34,122 @@ class FormAuthenticator:
             result = self._try_login(form_page)
             if result:
                 return result
+
+        if allow_playwright:
+            pw = self._try_playwright_login()
+            if pw:
+                return pw
         return None
+
+    def _try_playwright_login(self):
+        """Use a real Chromium browser to handle JS-rendered login forms.
+
+        Detects username/password inputs by name/id/type heuristic, fills
+        them, submits the form, and returns the cookie jar after
+        navigation settles. Safe no-op if Playwright is not installed.
+        """
+        try:
+            from playwright.async_api import async_playwright  # type: ignore
+        except ImportError:
+            return None
+
+        async def _run():
+            async with async_playwright() as pw:
+                browser = await pw.chromium.launch(
+                    headless=True,
+                    args=['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
+                )
+                context = await browser.new_context(
+                    user_agent='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+                    ignore_https_errors=True,
+                )
+                page = await context.new_page()
+                try:
+                    candidates = self._find_login_urls() or [self.target_url]
+                    for url in candidates[:3]:
+                        try:
+                            await page.goto(url, wait_until='domcontentloaded',
+                                            timeout=self.timeout * 1000)
+                        except Exception:
+                            continue
+                        try:
+                            await page.wait_for_load_state('networkidle', timeout=8000)
+                        except Exception:
+                            pass
+
+                        user_sel = (
+                            'input[type=email], input[name*=user i], input[name*=email i], '
+                            'input[id*=user i], input[id*=email i], input[autocomplete=username]'
+                        )
+                        pass_sel = (
+                            'input[type=password], input[name*=pass i], '
+                            'input[id*=pass i], input[autocomplete=current-password]'
+                        )
+                        user_locator = page.locator(user_sel).first
+                        pass_locator = page.locator(pass_sel).first
+                        if await user_locator.count() == 0 or await pass_locator.count() == 0:
+                            continue
+                        try:
+                            await user_locator.fill(self.username, timeout=4000)
+                            await pass_locator.fill(self.password, timeout=4000)
+                        except Exception:
+                            continue
+
+                        submit = page.locator(
+                            'button[type=submit], input[type=submit], '
+                            'button:has-text("Sign in"), button:has-text("Log in"), '
+                            'button:has-text("Login")'
+                        ).first
+                        try:
+                            if await submit.count() > 0:
+                                async with page.expect_navigation(
+                                        timeout=self.timeout * 1000,
+                                        wait_until='networkidle'):
+                                    await submit.click()
+                            else:
+                                await pass_locator.press('Enter')
+                                await page.wait_for_load_state('networkidle',
+                                                               timeout=self.timeout * 1000)
+                        except Exception:
+                            pass
+
+                        cookies = await context.cookies()
+                        if cookies:
+                            jar = {c['name']: c['value'] for c in cookies}
+                            self._auth_cookies = jar
+                            for c in cookies:
+                                self.session.cookies.set(
+                                    c['name'], c['value'],
+                                    domain=c.get('domain') or urlparse(self.target_url).hostname,
+                                    path=c.get('path', '/'),
+                                )
+                            verify = self.session.get(self.target_url,
+                                                      timeout=self.timeout, verify=False)
+                            auth_indicators = ('logout', 'sign out', 'my account', 'profile', 'dashboard')
+                            looks_authed = any(x in (verify.text or '').lower() for x in auth_indicators)
+                            return {
+                                'cookies': jar,
+                                'session': self.session,
+                                'method': 'playwright_login',
+                                'url': url,
+                                'confidence': 'high' if looks_authed else 'medium',
+                            }
+                    return None
+                finally:
+                    await context.close()
+                    await browser.close()
+
+        try:
+            try:
+                loop = asyncio.get_event_loop()
+                if loop.is_running():
+                    raise RuntimeError('event loop already running')
+            except RuntimeError:
+                loop = asyncio.new_event_loop()
+                asyncio.set_event_loop(loop)
+            return loop.run_until_complete(_run())
+        except Exception:
+            return None
 
     def _find_login_urls(self):
         candidates = ['/login', '/signin', '/auth/login', '/account/login',

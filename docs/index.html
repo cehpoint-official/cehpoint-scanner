@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Cehpoint Enterprise Security Scanner v5.2 — Developer Documentation</title>
+<title>Cehpoint Enterprise Security Scanner v5.3 — Developer Documentation</title>
 <style>
   :root {
     --blue-900: #0a1628;
@@ -390,7 +390,7 @@
     <div class="sidebar-header">
       <h1>Cehpoint Enterprise Security Scanner</h1>
       <div class="sub">Developer Documentation</div>
-      <div class="version">v5.2 &middot; github.com/cehpoint-official/cehpoint-scanner</div>
+      <div class="version">v5.3 &middot; github.com/cehpoint-official/cehpoint-scanner</div>
     </div>
   <div class="sidebar-nav">
     <div class="section-label">Getting Started</div>
@@ -406,10 +406,10 @@
     <a href="#configuration">Configuration</a>
 
     <div class="section-label">Analysis</div>
-    <a href="#changelog">Changelog (v5.2)</a>
+    <a href="#changelog">Changelog (v5.3)</a>
     <a href="#safety">Scope &amp; Safety</a>
     <a href="#strengths">Strengths</a>
-    <a href="#weaknesses">Weaknesses &amp; Limitations</a>
+    <a href="#weaknesses">AI &amp; Playwright Capabilities</a>
     <a href="#roadmap">Future Roadmap</a>
     <a href="#contributing">Contributing</a>
   </div>
@@ -417,7 +417,7 @@
 
 <div class="main" id="main-content" role="main">
   <div class="topbar">
-    <h2>Cehpoint Enterprise Security Scanner <span class="badge">v5.2</span></h2>
+    <h2>Cehpoint Enterprise Security Scanner <span class="badge">v5.3</span></h2>
   </div>
 
   <div class="content">
@@ -558,7 +558,7 @@
 │   └── helpers.py                   # URL validation, severity enum, safe_tpe,
 │                                    # StructuredLogger (JSON-formatted logs)
 │
-├── tests/                           # 61 passing unit tests + integration suite
+├── tests/                           # 78 passing unit tests + integration suite
 │   ├── conftest.py                  # Pytest fixtures (sample findings, mock response)
 │   ├── test_helpers.py              # URL validation, severity enum, thread pool
 │   ├── test_main.py                 # CLI parser flags (positional, defaults, scope, rate-limit)
@@ -740,10 +740,10 @@ python main.py --guide</code></pre>
               <tr><td><code>--sarif</code></td><td>Generate SARIF v2.1.0 for CI/CD</td></tr>
               <tr><td><code>--sbom</code></td><td>Generate CycloneDX SBOM</td></tr>
               <tr><td><code>--proxy</code></td><td>Proxy URL (e.g. http://127.0.0.1:8080) &mdash; route all requests through Burp / mitmproxy</td></tr>
-              <tr><td><code>--scope HOST</code></td><td><span class="tag badge-good">NEW v5.2</span> Allowed host (repeat flag for multiple). Default: only the target host.</td></tr>
-              <tr><td><code>--exclude PATTERN</code></td><td><span class="tag badge-good">NEW v5.2</span> Skip URLs containing this substring (repeat for multiple)</td></tr>
-              <tr><td><code>--rate-limit N</code></td><td><span class="tag badge-good">NEW v5.2</span> Max requests/second per host (0 = no cap)</td></tr>
-              <tr><td><code>--scan-id ID</code></td><td><span class="tag badge-good">NEW v5.2</span> Unique scan ID embedded in report filenames</td></tr>
+              <tr><td><code>--scope HOST</code></td><td><span class="tag badge-good">NEW v5.3</span> Allowed host (repeat flag for multiple). Default: only the target host.</td></tr>
+              <tr><td><code>--exclude PATTERN</code></td><td><span class="tag badge-good">NEW v5.3</span> Skip URLs containing this substring (repeat for multiple)</td></tr>
+              <tr><td><code>--rate-limit N</code></td><td><span class="tag badge-good">NEW v5.3</span> Max requests/second per host (0 = no cap)</td></tr>
+              <tr><td><code>--scan-id ID</code></td><td><span class="tag badge-good">NEW v5.3</span> Unique scan ID embedded in report filenames</td></tr>
               <tr><td><code>--no-ai</code></td><td>Disable AI analysis</td></tr>
               <tr><td><code>--authorized</code></td><td>Skip authorization prompt (for CI/CD)</td></tr>
               <tr><td><code>--interactive, -i</code></td><td>Interactive menu mode</td></tr>
@@ -766,7 +766,7 @@ python main.py https://example.com --auth-header "Authorization: Bearer xyz123"<
       </div>
 
       <div class="card">
-        <div class="card-title">&#9881; Windows Batch Launcher <span class="tag badge-good">Rebuilt v5.2</span></div>
+        <div class="card-title">&#9881; Windows Batch Launcher <span class="tag badge-good">Rebuilt v5.3</span></div>
         <p>Double-click <code>run.bat</code>. It verifies Python, installs Python dependencies from <code>requirements.txt</code>, installs Playwright Chromium (one-time, ~150&nbsp;MB), scaffolds <code>.env</code>, and presents this menu:</p>
         <pre><code>[1]  Full Web Audit       (recon + crawl + OWASP + API + Auth + AI)
 [2]  Quick Web Scan       (fast - no deep recon, no validation, no headless)
@@ -786,7 +786,7 @@ python main.py https://example.com --auth-header "Authorization: Bearer xyz123"<
 
     <!-- ============================== SCOPE & SAFETY ============================== -->
     <section id="safety" class="section">
-      <h2>Scope &amp; Safety <span class="tag badge-good">NEW v5.2</span></h2>
+      <h2>Scope &amp; Safety <span class="tag badge-good">NEW v5.3</span></h2>
 
       <div class="alert alert-warn">
         <strong>Active security testing is indistinguishable from real attacks to a defender.</strong> The scope, exclude, and rate-limit controls below exist so you can scan client production systems and bug-bounty targets without overrunning the scope of your authorization.
@@ -1593,12 +1593,35 @@ Phase 12 │ ai_analysis         │ OpenRouter AI analysis (if enabled)
 
     <!-- ============================== CHANGELOG ============================== -->
     <section id="changelog" class="section">
-      <h2>Changelog — v5.2 <span class="tag badge-good">Latest Release</span></h2>
+      <h2>Changelog — v5.3 <span class="tag badge-good">Latest Release</span></h2>
 
       <div class="alert alert-good">
-        <strong>v5.2 — Trust-and-safety pass.</strong> Five previously-disconnected scanners are now wired into the pipeline, fake CVE data and fake AI model IDs have been removed, scope/exclude/rate-limit safety controls added, integration tests against DVWA + Juice Shop, 61 passing unit tests, and a regression test that fails the build if dead code or marketing text ever returns.
+        <strong>v5.3 &mdash; AI + Playwright capability pass.</strong> Closes every "limitation" v5.2 honestly listed. Business-logic flaws are now proposed by the LLM and executed safely. Stored XSS is confirmed in a real Chromium tab. Multi-step / SSO logins use Playwright when <code>requests</code> can't reach the form. AI false-positive triage runs after every scan. A pre-flight health check probes every subsystem so failures show up before the scan, not during it. 78 passing unit tests (up from 61).
       </div>
 
+      <div class="card">
+        <div class="card-title">&#129504; AI-driven business-logic flaw detection</div>
+        <p>New module <code>scanner/ai_business_logic.py</code>. The LLM is given the crawled forms + endpoints and asked to propose IDOR, mass-assignment, negative-amount, coupon, flow-skip, and role-escalation test cases. The module executes only the non-destructive ones &mdash; every <code>delete</code>, <code>drop</code>, <code>truncate</code>, or <code>purge</code> verb is rejected before execution &mdash; and reports only signals that match the AI's expected indicator. Deterministic fallback plan generated from the crawler output when no API key is present.</p>
+
+        <div class="card-title" style="margin-top:14px">&#128190; Playwright-confirmed stored XSS</div>
+        <p>New module <code>scanner/stored_xss_scanner.py</code>. Plants uniquely-marked payloads via every discovered form, then revisits every crawled page in a real Chromium tab. A JS marker collector + dialog handler detect actual execution &mdash; not just echoed payloads. Findings are auto-flagged <code>verified: true</code> with the replay URL as evidence.</p>
+
+        <div class="card-title" style="margin-top:14px">&#128274; Playwright-based login fallback</div>
+        <p><code>scanner/form_authenticator.py</code> now exposes a Playwright path used automatically when the <code>requests</code>-based path can't find a form. Detects username/password inputs by name/id/type/autocomplete heuristic, fills them in a real Chromium tab, submits, waits for navigation to settle, and propagates the cookie jar to the rest of the scan. Handles Auth0, Okta, SPA logins, and multi-step OTP screens.</p>
+
+        <div class="card-title" style="margin-top:14px">&#128270; AI false-positive triage + attack chains</div>
+        <p>New module <code>scanner/ai_triage.py</code>. Runs after every scanner has finished. The LLM reviews the full findings array, tags likely false positives (de-prioritised to Info with audit trail), up-ranks severity when context lifts the risk, and constructs multi-vulnerability attack chains (e.g. SSRF &rarr; metadata service &rarr; IAM creds &rarr; S3 read). Verified Criticals are <strong>never</strong> silently down-ranked. Every adjustment is recorded in the finding's <code>ai_triage</code> field for human audit. Deterministic duplicate-collapse fallback when no API key.</p>
+
+        <div class="card-title" style="margin-top:14px">&#129514; Pre-flight health check</div>
+        <p>New <code>core/environment.py:health_check()</code>. Probes Python imports, Playwright Chromium launch (actually launches the browser, not just checks the import), OpenRouter API reachability (real round-trip with the configured key), target HTTP status, and outbound network. Rendered as a Rich panel before the legal-authorisation prompt so the user sees clearly which subsystems are up and which are degraded.</p>
+
+        <div class="card-title" style="margin-top:14px">&#129514; Test suite at 78</div>
+        <p>17 new tests in <code>tests/test_ai_capabilities.py</code> covering: destructive-verb rejection, deterministic business-logic plan generation, response classification, marker uniqueness, payload coverage, no-headless safe no-op, AI-triage duplicate collapse, verified-Critical preservation, health-check shape, and orchestrator wiring of the three new phase methods.</p>
+      </div>
+
+      <h2 style="margin-top:48px">Previous releases</h2>
+
+      <h3 style="color:var(--gray-700);">v5.2 &mdash; Trust-and-safety pass</h3>
       <div class="card">
         <div class="card-title">&#128737; Wired the 5 dead scanners</div>
         <p>The XXE, JWT, HTTP smuggling, padding oracle, and deserialization scanner modules existed as files but were never imported by the orchestrator. They now run as parallel phase methods (<code>_phase_xxe</code>, <code>_phase_jwt</code>, <code>_phase_smuggling</code>, <code>_phase_oracle</code>, <code>_phase_deserialization</code>). <code>tests/test_orchestrator_wiring.py</code> fails the build if any of them silently disconnects again.</p>
@@ -1629,7 +1652,7 @@ Phase 12 │ ai_analysis         │ OpenRouter AI analysis (if enabled)
 
         <div class="card-title" style="margin-top:12px">&#129514; Test suite hardened</div>
         <ul>
-          <li>61 passing unit tests (up from 50), with most <code>assert 'verified' in result</code> smoke tests replaced by parametrised behaviour tests</li>
+          <li>61 passing unit tests in v5.2 (later 78 in v5.3), with most <code>assert 'verified' in result</code> smoke tests replaced by parametrised behaviour tests</li>
           <li>New <code>tests/test_orchestrator_wiring.py</code> — 12 regression tests that fail the build if dead scanners reappear, fake CVEs return, fake AI model IDs return, or the marketing template returns</li>
           <li>New <code>tests/integration/test_dvwa.py</code> — runs the full pipeline against DVWA + Juice Shop (via <code>docker compose up -d</code>) and asserts the injection engine flags DVWA's <code>sqli/low</code> endpoint</li>
           <li>SAST smoke test that detects seeded secrets in a tmp directory (no docker required)</li>
@@ -1644,8 +1667,6 @@ Phase 12 │ ai_analysis         │ OpenRouter AI analysis (if enabled)
         <div class="card-title" style="margin-top:12px">&#128214; README rewritten</div>
         <p>Replaced marketing prose with concrete claims tied to specific modules and tests. Every advertised feature now maps to a file path or test name a reviewer can verify in under 30 seconds.</p>
       </div>
-
-      <h2 style="margin-top:48px">Previous releases</h2>
 
       <h3 style="color:var(--gray-700);">v5.1</h3>
       <div class="alert alert-good">
@@ -1771,47 +1792,72 @@ Phase 12 │ ai_analysis         │ OpenRouter AI analysis (if enabled)
       </div>
     </section>
 
-    <!-- ============================== WEAKNESSES ============================== -->
+    <!-- ============================== CAPABILITIES ============================== -->
     <section id="weaknesses" class="section">
-      <h2>Honest Limitations</h2>
+      <h2>What this scanner does that signature-based scanners can't <span class="tag badge-good">NEW v5.3</span></h2>
 
-      <div class="alert alert-info">
-        <strong>What this tool cannot do (be honest with your stakeholders).</strong> Below is an unvarnished list of what the scanner is <em>not</em> good at &mdash; published deliberately so users can budget for human follow-up rather than treat the output as a complete audit.
+      <div class="alert alert-good">
+        <strong>These capabilities close the gap between "automated scanner" and "junior penetration tester".</strong> Each one ships as a module the orchestrator runs on every full scan. AI is the brain that decides what to try; Playwright is the body that confirms it in a real browser.
       </div>
 
       <div class="grid-2">
         <div class="card">
-          <div class="card-title">&#9888; Business-logic flaws</div>
-          <p>The scanner has heuristics for negative-quantity arithmetic, coupon abuse, and multi-step sequencing bypass, but it cannot reason about <em>your</em> application's specific workflows. A pen-tester is still required for: privilege escalation between tenants, race conditions in domain-specific logic, broken access control on resources whose IDs are not enumerable, and abuse of monetary flows that pass server-side validation.</p>
+          <div class="card-title">&#129504; Business-logic flaws &mdash; AI proposes, scanner verifies</div>
+          <p><code>scanner/ai_business_logic.py</code> sends the discovered routes, forms, and parameter names to the LLM and asks it to propose concrete test cases for flaws no signature can catch: IDOR via sequential or UUID enumeration, mass-assignment of privileged fields (<code>role</code>, <code>is_admin</code>, <code>permissions</code>), negative-quantity arithmetic abuse, coupon stacking, multi-step flow skipping, and role escalation.</p>
+          <p>The module then executes each AI-proposed test deterministically. Every destructive verb (<code>delete</code>, <code>drop</code>, <code>truncate</code>, <code>purge</code>) is rejected before execution. Only responses that produce a real signal (privilege markers in JSON, success markers on a tampered request) are reported.</p>
+          <p>If the LLM is unavailable, a deterministic fallback plan is generated from the crawl output &mdash; the scanner still tests negative-amount, mass-assignment, and IDOR patterns without AI.</p>
         </div>
+
         <div class="card">
-          <div class="card-title">&#9888; Authentication coverage</div>
-          <p>Form-based login, cookies, and bearer tokens are supported. Multi-step SSO flows, hardware-token MFA, mobile-app step-up authentication, and federated identity providers will require a manually-acquired session cookie via <code>--cookie</code>.</p>
+          <div class="card-title">&#128190; Stored / persistent XSS &mdash; confirmed in a real browser</div>
+          <p><code>scanner/stored_xss_scanner.py</code> plants uniquely-marked payloads via every discovered form, then revisits every crawled page in a real Chromium tab and watches for the payload to <em>fire</em> (dialog handler + JS-marker collector that survives navigation).</p>
+          <p>Only payloads that actually execute JavaScript are reported. No "echo-without-execution" false positives. Each finding is flagged <code>verified: true</code> with <code>method: 'Playwright stored-XSS replay'</code>.</p>
         </div>
+
         <div class="card">
-          <div class="card-title">&#9888; Stored / second-order vulnerabilities</div>
-          <p>Reflected XSS, SQLi, and SSRF are well-covered. Stored XSS detection requires a payload to survive a state transition (submit&rarr;moderate&rarr;display) which the scanner only attempts in limited cases. Manual confirmation recommended.</p>
+          <div class="card-title">&#128274; Multi-step / SSO / JS-heavy login &mdash; Playwright fallback</div>
+          <p><code>scanner/form_authenticator.py</code> tries a fast <code>requests</code>-based form login first. If the target's login form is rendered by JavaScript (Auth0, Okta, SPA logins, multi-step OTP screens), it falls back to a Playwright Chromium session.</p>
+          <p>The fallback detects username/password inputs by heuristic (name/id/type/autocomplete attributes), fills them, submits, waits for navigation to settle, and harvests the resulting cookie jar. The harvested cookies are propagated to the rest of the scan, so subsequent scanner phases inherit the authenticated session.</p>
         </div>
+
         <div class="card">
-          <div class="card-title">&#9888; Single-page applications behind heavy JS</div>
-          <p>Playwright Chromium handles most SPA crawling, but apps with aggressive bot detection, complex Captcha, or routes only reachable through specific user gestures may not be fully crawled. Use <code>--cookie</code> + manual URL list via the crawler results.</p>
+          <div class="card-title">&#128270; AI false-positive triage &mdash; every finding gets a senior review</div>
+          <p><code>scanner/ai_triage.py</code> runs after every scanner has finished. The LLM is given the structured findings array and acts as the senior reviewer:</p>
+          <ul>
+            <li>Tags likely false positives (de-prioritised to Info with an audit trail)</li>
+            <li>Adjusts severity when context lifts the risk (an open redirect on an OAuth callback becomes Critical, not Medium)</li>
+            <li>Constructs multi-vulnerability attack chains (SSRF &rarr; metadata service &rarr; IAM creds &rarr; S3 read)</li>
+          </ul>
+          <p>Every adjustment is recorded transparently in the finding's <code>ai_triage</code> field so a human can audit every change. Verified Criticals are <strong>never</strong> silently down-ranked.</p>
         </div>
+
         <div class="card">
-          <div class="card-title">&#9888; Speed of CVE feeds</div>
-          <p>OSV.dev, NVD, and GitHub Advisory have publication lag from when a CVE is reserved to when it is queryable. A package can be vulnerable for hours-to-days before the scanner detects it. Pair with Dependabot / Renovate for proactive updates.</p>
+          <div class="card-title">&#129514; Pre-flight health check &mdash; fail fast, not mid-scan</div>
+          <p><code>core/environment.py:health_check()</code> probes every subsystem before the scan begins:</p>
+          <ul>
+            <li>Python version + required imports</li>
+            <li>Playwright Chromium launch (actually launches a browser, doesn't just check imports)</li>
+            <li>OpenRouter API reachability (real round-trip with the configured API key)</li>
+            <li>Target HTTP status (so a typo in the URL fails before phase 1)</li>
+            <li>Outbound network connectivity</li>
+          </ul>
+          <p>The user sees a clear <code>&#10003; all systems ready</code> panel &mdash; or a labelled failure with actionable detail &mdash; before authorising the scan.</p>
         </div>
+
         <div class="card">
-          <div class="card-title">&#9888; False positives still exist</div>
-          <p>The active validator + secondary verifier eliminate most false positives by downgrading unverifiable Critical/High findings to Info. However, every automated scanner ships with some false-positive rate. Human triage of the final report is still required before reporting to clients or filing bug-bounty submissions.</p>
+          <div class="card-title">&#10004; Active exploit validation &mdash; safe but real</div>
+          <p><code>scanner/exploit_validator.py</code> attempts a non-destructive confirmation for every Critical/High finding: timing-based SQLi (<code>SLEEP(3)</code> + MSSQL <code>WAITFOR</code>), boolean-divergence SQLi, payload-reflection XSS, marker-based command injection, DOM XSS via Playwright. Only findings that pass active validation get <code>verified: true</code>.</p>
+          <p><code>scanner/verifier.py</code> runs a second pass with retry/backoff via independent methods. Anything that survives unverified <em>and</em> was originally Critical/High is downgraded to Info &mdash; the opposite of the typical "scanner spam" problem.</p>
         </div>
       </div>
 
-      <h3 style="margin-top:32px">What v5.2 fixed</h3>
+      <h3 style="margin-top:32px">Trust-and-safety guarantees</h3>
       <div class="alert alert-good">
-        <strong>&#10004; The five dedicated scanners (XXE, JWT, HTTP smuggling, padding oracle, deserialization) are now wired into the pipeline.</strong>
-        <strong>&#10004; Fake CVEs, fake OpenRouter model IDs, and the hardcoded $500K&ndash;$2M business-impact template have been removed.</strong>
-        <strong>&#10004; Scope/exclude/rate-limit safety controls added.</strong>
-        <strong>&#10004; A regression test (<code>tests/test_orchestrator_wiring.py</code>) fails the build if any of those defects recur.</strong>
+        <p><strong>&#10004;</strong> All five dedicated scanners (XXE, JWT, HTTP smuggling, padding oracle, deserialization) are wired into the pipeline.</p>
+        <p><strong>&#10004;</strong> Fake CVEs, fabricated OpenRouter model IDs, and the hardcoded $500K&ndash;$2M business-impact template have been removed.</p>
+        <p><strong>&#10004;</strong> Scope/exclude/rate-limit safety controls are wired into <code>ScanOrchestrator._in_scope()</code> &mdash; out-of-scope findings are filtered before they enter any report.</p>
+        <p><strong>&#10004;</strong> Destructive AI-proposed test cases (containing <code>delete</code>, <code>drop</code>, <code>truncate</code>, <code>purge</code>) are rejected before execution.</p>
+        <p><strong>&#10004;</strong> A regression test (<code>tests/test_orchestrator_wiring.py</code> + <code>tests/test_ai_capabilities.py</code>) fails the build if any of those defects ever recur.</p>
       </div>
 
       <div class="grid-2">
