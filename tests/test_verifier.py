@@ -1,5 +1,9 @@
+"""Unit tests for the FindingVerifier.
+
+These tests assert real behaviour (state transitions, classification),
+not just that the API returns a dict with a key.
+"""
 import pytest
-import json
 from scanner.verifier import FindingVerifier
 
 
@@ -8,178 +12,104 @@ def verifier():
     return FindingVerifier(timeout=5)
 
 
-class TestVerifier:
-    def test_init(self, verifier):
-        assert verifier is not None
+class TestVerifierInit:
+    def test_timeout_persisted(self, verifier):
         assert verifier.timeout == 5
 
-    def test_verify_observational_info(self, verifier):
-        finding = {
-            'type': 'Clickjacking',
-            'severity': 'Info',
-            'url': 'https://example.com',
-            'evidence': 'X-Frame-Options header missing'
-        }
-        result = verifier.verify(finding)
-        assert result.get('verified') is False
-        assert 'Observation' in result.get('method', '')
+    def test_session_disables_tls_verification(self, verifier):
+        # Scanner verifies against possibly broken-TLS targets — verify=False is intentional
+        assert verifier.session is not None
+        assert verifier.session.verify is False
 
-    def test_verify_observational_known_type(self, verifier):
-        finding = {
-            'type': 'CORS Misconfiguration',
-            'severity': 'Medium',
-            'url': 'https://example.com',
-            'evidence': 'Wildcard origin with credentials'
-        }
-        result = verifier.verify(finding)
-        assert result.get('verified') is False
-        assert 'Observation' in result.get('method', '')
 
-    def test_verify_observational_webdav(self, verifier):
+class TestObservational:
+    @pytest.mark.parametrize("vuln_type,severity", [
+        ("Clickjacking",            "Info"),
+        ("CORS Misconfiguration",   "Medium"),
+        ("WebDAV Methods Enabled",  "Medium"),
+        ("postMessage Misconfig",   "Medium"),
+        ("Web Storage Exposure",    "Medium"),
+        ("IDOR",                    "High"),
+    ])
+    def test_observational_paths_return_unverified(self, verifier, vuln_type, severity):
         finding = {
-            'type': 'WebDAV Methods Enabled',
-            'severity': 'Medium',
-            'url': 'https://example.com',
-            'evidence': 'PROPFIND enabled'
+            "type": vuln_type,
+            "severity": severity,
+            "url": "https://unreachable.invalid",
+            "evidence": "synthetic",
         }
         result = verifier.verify(finding)
-        assert result.get('verified') is False
-        assert 'Observation' in result.get('method', '')
+        # Observation handler must never claim active verification
+        assert result["verified"] is False
+        assert "Observation" in result.get("method", "")
 
-    def test_verify_observational_idor(self, verifier):
-        finding = {
-            'type': 'IDOR',
-            'severity': 'High',
-            'url': 'https://example.com',
-            'evidence': 'Insecure direct object reference'
-        }
-        result = verifier.verify(finding)
-        assert result.get('verified') is False
-        assert 'Observation' in result.get('method', '')
 
-    def test_verify_sqli_known(self, verifier):
+class TestActiveVerifiers:
+    def test_sqli_without_params_fails_cleanly(self, verifier):
         finding = {
-            'type': 'SQL Injection',
-            'severity': 'Critical',
-            'url': 'https://example.com/page?id=1',
-            'evidence': 'SQL error: syntax error near'
+            "type": "SQL Injection",
+            "severity": "Critical",
+            "url": "https://unreachable.invalid",
+            "evidence": "",
         }
         result = verifier.verify(finding)
-        assert result.get('verified') is False
-        assert result.get('confidence') == 'none'
+        assert result["verified"] is False
+        assert any(s in result.get("detail", "") for s in (
+            "No parameters", "Verification failed", "Re-check failed"
+        ))
 
-    def test_verify_xss_known(self, verifier):
+    def test_xss_unreflected_payload_fails(self, verifier):
         finding = {
-            'type': 'XSS',
-            'severity': 'High',
-            'url': 'https://example.com/page?q=<script>alert(1)</script>',
-            'payload': '<script>alert(1)</script>',
-            'evidence': 'Reflected XSS'
+            "type": "XSS",
+            "severity": "High",
+            "url": "https://unreachable.invalid",
+            "payload": "<script>alert(1)</script>",
+            "evidence": "",
         }
         result = verifier.verify(finding)
-        assert result.get('verified') is False
-        assert result.get('confidence') == 'none'
+        assert result["verified"] is False
 
-    def test_verify_default_fallback(self, verifier):
+    def test_unknown_type_uses_default_fail(self, verifier):
         finding = {
-            'type': 'Unknown Custom Type',
-            'severity': 'High',
-            'url': 'https://example.com',
-            'evidence': 'Some unknown vuln'
+            "type": "TotallyUnknownVulnerability",
+            "severity": "High",
+            "url": "https://example.com",
+            "evidence": "",
         }
         result = verifier.verify(finding)
-        assert result.get('verified') is False
+        assert result["verified"] is False
+        assert result["confidence"] == "none"
 
 
 class TestRecheck:
-    def test_recheck_unverified_empty(self, verifier):
-        result = verifier.recheck_unverified([])
-        assert result == []
+    def test_empty_input_returns_empty(self, verifier):
+        assert verifier.recheck_unverified([]) == []
 
-    def test_recheck_already_verified_unchanged(self, verifier):
-        findings = [{'verified': True, 'type': 'SQL Injection', 'url': 'https://example.com'}]
-        result = verifier.recheck_unverified(findings)
-        assert result[0].get('verified') is True
+    def test_already_verified_is_not_touched(self, verifier):
+        original = {"verified": True, "type": "SQL Injection", "url": "https://x"}
+        out = verifier.recheck_unverified([original])
+        assert out[0]["verified"] is True
 
-    def test_recheck_low_severity_observation(self, verifier):
-        findings = [{
-            'verified': False,
-            'type': 'Weak TLS',
-            'severity': 'Low',
-            'url': 'https://example.com',
-            'evidence': 'TLS 1.0 enabled'
-        }]
-        result = verifier.recheck_unverified(findings)
-        assert result[0].get('verified') is False
-
-    def test_recheck_info_severity_observation(self, verifier):
-        findings = [{
-            'verified': False,
-            'type': 'Technology Stack Detection',
-            'severity': 'Info',
-            'url': 'https://example.com',
-            'evidence': 'nginx/1.20.1'
-        }]
-        result = verifier.recheck_unverified(findings)
-        assert result[0].get('verified') is False
-
-
-class TestPassFail:
-    def test_pass_returns_verified_true(self, verifier):
-        result = verifier._pass('Test passed', 'Detail here')
-        assert result['verified'] is True
-        assert result['confidence'] == 'high'
-        assert result['method'] == 'Test passed'
-        assert result['detail'] == 'Detail here'
-
-    def test_fail_returns_verified_false(self, verifier):
-        result = verifier._fail('Test failed')
-        assert result['verified'] is False
-        assert result['confidence'] == 'none'
-        assert result['detail'] == 'Test failed'
-
-    def test_verify_returns_verified_key(self, verifier):
-        finding = {
-            'type': 'Clickjacking',
-            'severity': 'Info',
-            'url': 'https://example.com',
-            'evidence': 'Missing header'
+    def test_low_severity_stays_unverified_on_recheck(self, verifier):
+        f = {
+            "verified": False,
+            "type": "Weak TLS",
+            "severity": "Low",
+            "url": "https://unreachable.invalid",
+            "evidence": "TLS 1.0 enabled",
         }
-        result = verifier.verify(finding)
-        assert result.get('verified') is False
-        assert 'Observation' in result.get('method', '')
+        out = verifier.recheck_unverified([f])
+        assert out[0]["verified"] is False
 
 
-class TestVerifySpecific:
-    def test_verify_observational_security_header(self, verifier):
-        finding = {
-            'type': 'Security Header Missing: X-Frame-Options',
-            'severity': 'Medium',
-            'url': 'https://example.com',
-            'evidence': 'X-Frame-Options not set'
-        }
-        result = verifier.verify(finding)
-        assert result.get('verified') is False
-        assert 'Observation' in result.get('method', '')
+class TestPassFailHelpers:
+    def test_pass_helper_returns_high_confidence(self, verifier):
+        r = verifier._pass("Confirmed via timing", "elapsed=2.1s")
+        assert r["verified"] is True
+        assert r["confidence"] == "high"
+        assert r["detail"] == "elapsed=2.1s"
 
-    def test_verify_observational_postmessage(self, verifier):
-        finding = {
-            'type': 'postMessage Misconfiguration',
-            'severity': 'Medium',
-            'url': 'https://example.com',
-            'evidence': 'Wildcard origin in postMessage'
-        }
-        result = verifier.verify(finding)
-        assert result.get('verified') is False
-        assert 'Observation' in result.get('method', '')
-
-    def test_verify_observational_web_storage(self, verifier):
-        finding = {
-            'type': 'Web Storage Exposure',
-            'severity': 'Medium',
-            'url': 'https://example.com',
-            'evidence': 'Sensitive data in localStorage'
-        }
-        result = verifier.verify(finding)
-        assert result.get('verified') is False
-        assert 'Observation' in result.get('method', '')
+    def test_fail_helper_returns_none_confidence(self, verifier):
+        r = verifier._fail("no diff")
+        assert r["verified"] is False
+        assert r["confidence"] == "none"

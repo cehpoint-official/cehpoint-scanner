@@ -35,11 +35,12 @@ cvss_calc = CVSS3Calculator()
 
 
 class ScanOrchestrator:
-    def __init__(self, target_url: str, deep_scan: bool = False, 
+    def __init__(self, target_url: str, deep_scan: bool = False,
                  methodology: str = 'all', timeout: int = 15,
                  use_ai: bool = True, cookie: str = None, auth_header: str = None,
                  validate: bool = False, headless: bool = False,
-                 proxy: str = None):
+                 proxy: str = None, scope: list = None, exclude: list = None,
+                 rate_limit: float = 0.0, scan_id: str = None):
         self.target_url = validate_url(target_url)
         self.deep_scan = deep_scan
         self.methodology = methodology.lower()
@@ -51,6 +52,11 @@ class ScanOrchestrator:
         self.headless = headless
         self.parsed = urlparse(self.target_url)
         self.domain = self.parsed.netloc
+        # Scope/exclude: default scope is the target host; widen with --scope
+        self.scope_hosts = set(scope or []) | {self.domain}
+        self.exclude_patterns = list(exclude or [])
+        self.rate_limit = rate_limit
+        self.scan_id = scan_id
         self.all_findings = []
         self.crawl_results = {'pages': [], 'forms': [], 'endpoints': set(), 'js_files': []}
         self.recon_data = {}
@@ -689,8 +695,27 @@ class ScanOrchestrator:
         self.live_detail = f'Exploit validation done: {self.exploit_validation_stats["confirmed"]} confirmed, {self.exploit_validation_stats["failed"]} failed'
         return confirmed
 
+    def _in_scope(self, url: str) -> bool:
+        """Return True if a URL is permitted by scope/exclude rules."""
+        if not url:
+            return True
+        try:
+            host = urlparse(url).netloc.split(':')[0] or self.domain
+        except Exception:
+            host = self.domain
+        if self.scope_hosts and host and host not in self.scope_hosts:
+            # Allow subdomains of scope entries
+            if not any(host.endswith('.' + s) for s in self.scope_hosts):
+                return False
+        for pat in self.exclude_patterns:
+            if pat and pat in url:
+                return False
+        return True
+
     def _add_finding(self, vuln_type, severity, url, description, evidence='',
                      methodology_tags=None, evidence_full=None, extra=None):
+        if not self._in_scope(url):
+            return
         is_observation = severity in ('Info',)
 
         if not is_observation:

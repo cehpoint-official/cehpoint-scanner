@@ -148,7 +148,9 @@ def main():
         results, status = scan_target(args.url, not args.no_ai, args.deep, out, args.methodology,
                                       cookie=args.cookie, auth_header=args.auth_header,
                                       validate=args.validate, headless=args.headless,
-                                      proxy=args.proxy, username=args.username, password=args.password)
+                                      proxy=args.proxy, username=args.username, password=args.password,
+                                      scope=args.scope, exclude=args.exclude,
+                                      rate_limit=args.rate_limit, scan_id=args.scan_id)
         show_results_summary(results, status)
         generate_reports(results, out, pdf=args.pdf)
         scan_source_code(args.source, out)
@@ -159,7 +161,9 @@ def main():
         results, status = scan_target(args.url, not args.no_ai, args.deep, out, args.methodology,
                                       cookie=args.cookie, auth_header=args.auth_header,
                                       validate=args.validate, headless=args.headless,
-                                      proxy=args.proxy, username=args.username, password=args.password)
+                                      proxy=args.proxy, username=args.username, password=args.password,
+                                      scope=args.scope, exclude=args.exclude,
+                                      rate_limit=args.rate_limit, scan_id=args.scan_id)
         show_results_summary(results, status)
         generate_reports(results, out, pdf=args.pdf)
 
