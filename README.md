@@ -4,7 +4,7 @@
 
 **Autonomous penetration testing platform for web applications, APIs, infrastructure, and source code.**
 
-[![Tests](https://img.shields.io/badge/tests-78%20passing-brightgreen)](#testing)
+[![Tests](https://img.shields.io/badge/tests-83%20passing-brightgreen)](#testing)
 [![Python](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://python.org)
 [![License](https://img.shields.io/badge/license-MIT-orange.svg)](LICENSE)
 [![OWASP](https://img.shields.io/badge/OWASP-Top%2010%20%7C%20ASVS%20%7C%20WSTG-red)](#standards)
@@ -212,7 +212,13 @@ python main.py https://app.client.com --scope app.client.com --scope api.client.
 # Exclude paths (e.g. logout, payment, account-deletion endpoints)
 python main.py https://app.client.com --exclude /logout --exclude /payment
 
-# Cap requests per second per host (production scans)
+# Cap requests per second across the entire scan (production scans)
+# --rate-limit installs a process-wide token bucket via a one-time patch
+# of requests.Session.send, so every scanner module — not just the
+# orchestrator — honours the cap. Recommended values:
+#   5  — bug bounty / shared infrastructure (conservative)
+#   10 — authorized client production (moderate)
+#   0  — authorized staging / dedicated host (uncapped, default)
 python main.py https://app.client.com --rate-limit 5
 
 # Authenticated scan via cookie
@@ -313,7 +319,7 @@ Pre-commit hooks (`.pre-commit-config.yaml`) run `bandit`, `flake8`, `detect-sec
 
 ```bash
 pip install pytest
-python -m pytest tests/ --ignore=tests/integration -v       # 78 unit tests
+python -m pytest tests/ --ignore=tests/integration -v       # 83 unit tests
 docker compose up -d                                        # start DVWA + Juice Shop
 python -m pytest tests/integration -v -m integration        # vs real vulnerable apps
 ```
