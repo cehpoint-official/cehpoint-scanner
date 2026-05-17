@@ -9,6 +9,7 @@ class InjectionEngine:
         self.target_url = target_url
         self.timeout = timeout
         self.session = requests.Session()
+        self.custom_payloads = []
         self.session.headers.update({
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
         })
@@ -1747,6 +1748,25 @@ class InjectionEngine:
             ('all', self._expression_language_injection),
             ('all', self._orm_injection),
         ]
+
+        if self.custom_payloads:
+            for payload in self.custom_payloads:
+                for param in params:
+                    try:
+                        base = url.split('?')[0] if '?' in url else url
+                        test_url = f"{base}?{param}={quote(payload)}"
+                        r = self.session.get(test_url, timeout=self.timeout, verify=False)
+                        if 'error' in r.text.lower() or 'exception' in r.text.lower() or r.status_code >= 500:
+                            all_findings.append({
+                                'type': 'Potential Injection (Custom AI Payload)',
+                                'param': param,
+                                'payload': payload,
+                                'evidence': f'Error or 500 status code triggered by AI payload: HTTP {r.status_code}',
+                                'url': test_url,
+                                'confidence': 'low',
+                            })
+                    except:
+                        pass
 
         executor = ThreadPoolExecutor(max_workers=6)
         futures = {executor.submit(t, url, params): n for n, t in tests}
