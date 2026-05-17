@@ -533,6 +533,17 @@ class ScanOrchestrator:
         auth = AuthSecurityScanner(self.target_url, timeout=self.timeout)
         findings = auth.full_auth_scan()
         
+        for f in findings:
+            sev = f.get('severity', 'Medium')
+            self._add_finding(
+                f['type'], sev,
+                f.get('url', self.target_url),
+                f'{f["type"]}: {f.get("evidence", "")[:200]}',
+                f.get('evidence', '')[:500],
+                extra=f
+            )
+        return findings
+
     def _phase_jwt(self) -> list:
         self.live_detail = 'Running specialized web scanners (JWT)...'
         try:
@@ -556,17 +567,6 @@ class ScanOrchestrator:
                     f.get('evidence', '')[:500], extra=f)
             return findings
         except: return []
-
-        for f in findings:
-            sev = f.get('severity', 'Medium')
-            self._add_finding(
-                f['type'], sev,
-                f.get('url', self.target_url),
-                f'{f["type"]}: {f.get("evidence", "")[:200]}',
-                f.get('evidence', '')[:500],
-                extra=f
-            )
-        return findings
 
     def _phase_injection(self, custom_payloads=None) -> list:
         self.live_detail = 'Preparing injection test URLs...'
