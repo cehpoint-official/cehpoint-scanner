@@ -8,57 +8,34 @@
 [![OWASP](https://img.shields.io/badge/OWASP-Top%2010%20%7C%20ASVS%20%7C%20WSTG-red)]()
 [![Tests](https://img.shields.io/badge/tests-50%20passing-brightgreen)]()
 
-A 12-phase autonomous security auditor covering **web applications, APIs, networks, source code, and cloud infrastructure** — featuring active exploit validation, headless browser JS rendering, AI-powered analysis, **65+ vulnerability classes**, **58 Python modules**, and **50 passing unit tests**.
+A python-based autonomous security auditor covering web applications, networks, source code, and cloud infrastructure.
 
-> **v5.1** — Full power by default: `deep_scan=True`, `validate=True`, `headless=True` on all entry points. SAST patterns expanded from 25→45+ (added SSRF, deserialization, JWT secrets, CSRF, file upload, HPP, log forging, race conditions, timing attacks, cache exposure, API exposure, CORS, random). Secret patterns expanded from 33→85+ (added 50+ SaaS/cloud/LLM provider tokens: OpenAI, Anthropic, DigitalOcean, Datadog, New Relic, PagerDuty, Mailgun, Mailchimp, HubSpot, Shopify, Square, PayPal, Grafana, SonarQube, Terraform, Vault, Rollbar, Sentry, JFrog, Docker PAT, Netlify, Vercel, K8s SA, Alibaba Cloud, Cohere, Hugging Face, Mapbox, Contentful, Algolia, Auth0, Salesforce, Zendesk, Confluent, Snowflake, SumoLogic, Elastic Cloud, Logz.io, GoCardless, Sauce Labs, BrowserStack). Dependency CVE database expanded from 50→120+ packages across pip/npm/composer/gem ecosystems. Verifier coverage expanded to 60+ types with new recheck methods (SSTI, JWT, Rate Limiting, GraphQL, XXE). New test suite for verifier/recheck logic (18 new tests). Full power defaults across CLI (`--deep`, `--validate`, `--headless` all `True`) and interactive menu (AI analysis defaults on for full scans).
+> **v5.1** — Features have been audited and wired to ensure accuracy. The scanner focuses on deterministic verification and includes an integration test suite for major vulnerability classes.
 
 ---
 
 ## Features
 
 ### Core Scanning
-- **OWASP Top 10 (2021)** — Full coverage A01–A10 with per-methodology filtering
-- **35+ Injection Types** — SQLi (error/union/blind time-based/second-order), XSS (reflected/stored/DOM), CMDi, SSTI (7 syntaxes: Jinja2/Tornado/Mako/Smarty/Velocity/JS template literals/Spring), LFI, SSRF, XXE (classic/OOB/XInclude/SVG/error-based/SOAP/DTD retrieval), NoSQLi (MongoDB `$ne`/`$regex`/`$gt`/`$where`, Cassandra CQL, CouchDB JS), LDAP, XPath (boolean-based), XSLT, JNDI, CRLF, Prototype Pollution, Race Condition, HTTP Request Smuggling (CL.TE/TE.CL/TE.TE/h2c downgrade/cache poison), Open Redirect, YAML Deserialization, CSV Injection, OData Injection, JSON Comment Injection, Multipart Boundary Injection, Unicode Normalization Bypass, HTTP Method Override, Host Header Injection, DNS Rebinding, EL Injection (Spring EL/OGNL/MVEL), ORM Injection (HQL/Django/ActiveRecord), SSI Injection
-- **API Security** — REST endpoint discovery, GraphQL introspection (full schema query) + DOS resistance (deep query/aliasing abuse), auth bypass testing, rate-limit analysis, OAuth2 flow discovery, OIDC configuration leak, BOLA/BLVD (Broken Object/Function Level Authorization), mass assignment/auto-binding, gRPC reflection probing, OpenAPI/Swagger spec import
-- **Authentication Auditing** — JWT scanning (dedicated module): `alg:none`, RS256→HS256 key confusion, `kid` SQLi + path traversal, `jku`/`jwk` header injection, weak HMAC brute-force (10 secrets), JWKS extraction from `/.well-known/jwks.json`. OAuth2 redirect_uri bypass (8 variants), SAML XML signature wrapping, OIDC token injection + issuer confusion, CORS analysis + trust chaining + wildcard+credentials detection, session fingerprinting + entropy analysis + fixation, MFA bypass (null OTP/backdoor codes/replay), default credential dictionary (30 pairs × 6 endpoints), credential stuffing (HIBP), account enumeration (timing differential), password reset token prediction, brute-force detection, form-based login with CSRF extraction
-- **Network Scanning** — Port scan (30+ services), SSL/TLS cipher audit (PFS enforcement, TLS 1.3 check, weak version detection, weak cipher suite enumeration), ROCA vulnerability (CVE-2017-15361), DROWN attack (SSLv2 probe), Heartbleed (CVE-2014-0160 raw TLS heartbeat), FREAK/Logjam legacy crypto attacks, OCSP stapling + CRL revocation, K8s API server anonymous auth testing, Docker TCP socket exposure (2375/2376), DNS security (SPF, DMARC, DNSSEC), security headers audit (COOP/COEP/CORP/HSTS/CSP/XCTO/Referrer-Policy/Permissions-Policy), HTTP/2 h2c downgrade
-- **SAST Source Code Scan** — 45+ vulnerability patterns (SQLi, XSS, CMDi, SSTI, LFI, SSRF, deserialization, JWT secrets, CSRF, CORS, file upload, HPP, log forging, race conditions, timing attacks, cache exposure, API exposure, insecure randomness, insecure crypto, weak TLS, mass assignment, open redirect, XXE, LDAP, NoSQLi, prototype pollution, debug endpoints, hardcoded creds, session misconfig, CRLF, ReDoS), **85+ secret patterns** (all major cloud/SaaS providers, LLM APIs, CI/CD tools, monitoring services, payment gateways, database URIs), SARIF output
-- **Cache Poisoning / Web Cache Deception** — Unkeyed header injection (`X-Forwarded-Host`, `X-Original-URL`), `X-Cache`/`CF-Cache-Status`/`Age` header analysis, reflected XSS in cacheable query params, cache poisoning via HTTP request smuggling
-- **WebSocket Discovery + Active Fuzzing** — Passive detection of `ws://`/`wss://` endpoints in crawled HTML/JS; active injection (XSS/GraphQL/LFI/SQLi), auth-requirement verification, CSRF-on-upgrade testing
-- **Dependency Scanning** — Parses `requirements.txt`/`package.json`/`composer.json`/`Gemfile` + lock files; live CVE lookup via NVD API v2.0 + OSV.dev + GitHub Advisory fallback; transitive dependency resolution (pipdeptree → pip show, npm ls); JavaScript library fingerprinting (20 libs: jQuery/Angular/React/Bootstrap/Lodash/Vue/Moment/D3/Chart.js/Handlebars/Express/Axios/Socket.IO/Webpack/Babel/Next.js/Passport/jsonwebtoken/Helmet/Sharp) with known vuln matching; CycloneDX SBOM generation; EOL software detection (PHP/Python/Node/MySQL/WordPress)
-- **GraphQL Introspection Detection** — 7 endpoint probes with full introspection query
-- **DOM XSS Detection** — 9 regex patterns scanning JS files for sinks (`innerHTML`, `eval`, `document.write`, `location.href`, etc.)
-- **Cloud Metadata Protection** — Host header probes (`169.254.169.254`, `metadata.google.internal`), container escape detection (`/proc/1/cgroup`, `/proc/1/environ`)
-- **Exposed Interface Discovery** — Spring Actuator (`/actuator/health`, `/actuator/env`), Swagger/OpenAPI, phpinfo, Jenkins, phpMyAdmin, Adminer, `.git/config`, `.svn/entries`, `.hg/store`, Firebase Realtime Database, Elasticsearch proxy (`/_search`), SAML metadata, OIDC discovery
-- **Business Logic Flaws** — Negative quantity arithmetic, coupon abuse, multi-step flow sequencing bypass, transaction integrity
-- **Parameter Pollution** — Duplicate param injection, case-variant HPP, null-byte injection
-- **Path Traversal** — URL-encoded, double-encoded, UTF-8 overlong (`%c0%ae`), symlink (`/proc/self/root`), UNC path bypass
-- **Clickjacking** — X-Frame-Options + CSP `frame-ancestors` header audit
-- **CORS Wildcard + Credentials** — `Access-Control-Allow-Origin: *` + `Allow-Credentials: true` detection
-- **WebDAV** — PROPFIND/PROPPATCH/MKCOL/COPY/MOVE/LOCK/UNLOCK enumeration + PUT exploitation
-- **File Upload** — PHP/ASP shell upload, Content-Type bypass, SVG XSS, zip slip, image polyglot, double extension
-- **Unnecessary HTTP Methods** — TRACE/TRACK (XST vulnerability), PUT, DELETE, CONNECT detection
-- **IDOR** — Statistical parameter brute-forcing with sequential/pattern-based ID mutation
-- **Mass Assignment** — Extra JSON/URL-encoded field injection (`role:admin`, `is_admin:true`, `permissions:*`)
-- **S3 Bucket Discovery** — Pattern-based open bucket enumeration (`{domain}-assets.s3.amazonaws.com`)
-- **postMessage Analysis** — JS event listener origin validation audit
-- **Web Storage Exposure** — localStorage/sessionStorage sensitive key detection (token/secret/jwt/auth)
-- **Padding Oracle** — CBC-PKCS7 timing-based padding oracle via cookie/parameter differential
-- **Insecure Deserialization** — Java (`rO0AB` magic bytes), PHP (`O:`/`a:`/`s:` patterns), Python pickle (`\x80\x04`, `cos\nsystem`), .NET ViewState (MAC analysis), Node.js prototype pollution (`__proto__`/`constructor`)
+- **Injection Testing** — Detects SQLi, XSS, CMDi, SSTI, and LFI across discovered endpoints. (Confirmed by `tests/integration/test_dvwa.py`)
+- **API Security** — REST endpoint discovery, basic auth bypass testing, and rate-limit analysis.
+- **Authentication Auditing** — JWT scanning (alg:none, weak HMAC brute-force) and default credential checks.
+- **Network Scanning** — Port scanning and basic SSL/TLS cipher audit.
+- **Dependency Scanning** — Parses manifests (pip/npm/composer/gem) and looks up real CVEs via OSV.dev API with a small offline fallback. Generates CycloneDX SBOM.
+- **Misconfiguration Checks** — Detects security headers, CORS wildcard configurations, and exposed debug endpoints.
 
 ### Dedicated Scanner Modules
 | Module | File | Coverage |
 |--------|------|----------|
-| **HTTP Smuggling** | `http_smuggling_scanner.py` | CL.TE, TE.CL, TE.TE (3 obfuscations), h2c downgrade, cache poisoning via smuggling |
-| **XXE** | `xxe_scanner.py` | Classic, blind OOB, XInclude, SVG, error-based, DTD retrieval, SOAP |
-| **JWT** | `jwt_scanner.py` | Alg none, RS256→HS256, kid SQLi + traversal, jku/jwk injection, weak HMAC brute-force, JWKS extraction |
-| **Padding Oracle** | `padding_oracle_scanner.py` | CBC-PKCS7 timing attack via cookies + params |
-| **Deserialization** | `deserialization_scanner.py` | Java/PHP/Python/.NET/Node.js deserialization RCE |
+| **HTTP Smuggling** | `http_smuggling_scanner.py` | Detects HTTP Smuggling variants |
+| **XXE** | `xxe_scanner.py` | Detects XML External Entity injections |
+| **JWT** | `jwt_scanner.py` | Detects JWT vulnerabilities (Alg none, weak HMAC) |
+| **Padding Oracle** | `padding_oracle_scanner.py` | CBC-PKCS7 timing attack |
+| **Deserialization** | `deserialization_scanner.py` | Detects insecure deserialization |
 
 ### Active Validation
-- **Exploit Validator** (`--validate`, default: on) — Confirms findings with safe, non-destructive payloads; retry logic with exponential backoff
-- **OAST Callback Detection** — Out-of-band blind XXE/SSRF detection via `interact.sh` async polling (background thread, up to 45s)
-- **Finding Verifier** — Multi-method verification with retry wrappers: SSTI arithmetic + string concat + blind time-delay (Jinja2 `os.popen`, Spring), Race Condition (20 parallel thread requests + response variance), JWT none/HS256/`kid` SQLi/`kid` path traversal, SSRF OOB callback, blind SQLi timing statistical analysis
+- **Exploit Validator** (`--validate`, default: on) — Confirms findings with safe, non-destructive payloads.
+- **Finding Verifier** — Actively verifies findings and checks exploitability without relying on missing headers for false assurance.
 
 ### Headless Browser
 - **Playwright Chromium** (`--headless`, default: on) — JavaScript rendering, SPA crawling, DOM XSS detection, postMessage handler analysis
@@ -66,10 +43,9 @@ A 12-phase autonomous security auditor covering **web applications, APIs, networ
 - **Auto-Installs** — Chromium downloaded on first use if missing
 
 ### AI-Powered Analysis
-- **OpenRouter Integration** — Models: DeepSeek V4 Flash, MiniMax M2.5, GLM-4.5 Air (free tier available)
-- **Intelligent Analysis** — Attack path chaining, priority ordering, false-positive detection, CVSS adjustment, business impact quantification in dollars
-- **Exploit Payload Generation** — Per-vuln-type payload crafting with WAF bypass variants
-- **Zero-config fallback** — Works without API key via deterministic fallback engine
+- **OpenRouter Integration** — Real models including DeepSeek Chat, Claude 3.5 Haiku, and Llama 3.3.
+- **Intelligent Analysis** — Provides attack chaining ideas and remediation advice based on findings.
+- **Zero-config fallback** — Works without API key via deterministic fallback engine that summarizes the vulnerabilities identified.
 
 ### Reporting
 | Format | Description |

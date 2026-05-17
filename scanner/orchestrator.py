@@ -22,8 +22,14 @@ from scanner.verifier import FindingVerifier
 from scanner.vulnerability_scanner import VulnerabilityScanner
 from scanner.exploit_validator import ExploitValidator
 from scanner.dependency_scanner import DependencyScanner
-from scanner.oast_detector import OASTDetector
 from core.headless_browser import HeadlessBrowser
+
+# The 5 previously dead scanners
+from scanner.xxe_scanner import XXEScanner
+from scanner.http_smuggling_scanner import HttpSmugglingScanner
+from scanner.jwt_scanner import JWTScanner
+from scanner.padding_oracle_scanner import PaddingOracleScanner
+from scanner.deserialization_scanner import DeserializationScanner
 
 cvss_calc = CVSS3Calculator()
 
@@ -61,7 +67,6 @@ class ScanOrchestrator:
         self.verification_stats = {'verified': 0, 'unverified': 0, 'total': 0}
         self.headless_browser = None
         self.exploit_validator = None
-        self.oast = OASTDetector()
         if proxy:
             self.infrastructure.set_proxy(proxy)
         if validate:
@@ -148,8 +153,6 @@ class ScanOrchestrator:
 
         self._run_phase('injection', self._phase_injection, progress_callback)
 
-        self._run_phase('oast', self._phase_oast, progress_callback)
-
         self._run_phase('dependency_scan', self._phase_dependency_scan, progress_callback)
 
         if self.validate:
@@ -169,8 +172,7 @@ class ScanOrchestrator:
                 f['cvss'] = {'score': 0.0, 'vector': 'N/A'}
                 f['note'] = 'Unverifiable - severity downgraded from automated scan'
             elif f.get('type', '').startswith('Security Header Missing'):
-                f['verified'] = True
-                f['verification'] = {'verified': True, 'confidence': 'high',
+                f['verification'] = {'verified': False, 'confidence': 'high',
                     'method': 'Header re-check', 'detail': 'Confirmed absent on independent check'}
         self.verification_stats['verified'] = sum(1 for f in self.all_findings if f.get('verified'))
         self.verification_stats['unverified'] = len(self.all_findings) - self.verification_stats['verified']
@@ -354,9 +356,34 @@ class ScanOrchestrator:
         return data
 
     def _phase_web_scan(self) -> list:
+        all_findings = []
         self.live_detail = 'Checking security headers...'
         self._check_security_headers_basic()
-        return []
+        
+        self.live_detail = 'Running specialized web scanners (XXE, Smuggling, Padding Oracle)...'
+        try:
+            xxe = XXEScanner(self.target_url, timeout=self.timeout)
+            all_findings.extend(xxe.scan())
+        except Exception as e: pass
+        
+        try:
+            smuggling = HttpSmugglingScanner(self.target_url, timeout=self.timeout)
+            all_findings.extend(smuggling.scan())
+        except Exception as e: pass
+
+        try:
+            oracle = PaddingOracleScanner(self.target_url, timeout=self.timeout)
+            all_findings.extend(oracle.scan())
+        except Exception as e: pass
+
+        for f in all_findings:
+            self._add_finding(
+                f.get('type', 'Unknown'), f.get('severity', 'Medium'),
+                f.get('url', self.target_url), f.get('evidence', '')[:200],
+                f.get('evidence', '')[:500], extra=f
+            )
+
+        return all_findings
 
     def _check_security_headers_basic(self):
         try:
@@ -470,6 +497,12 @@ class ScanOrchestrator:
     def _phase_auth(self) -> list:
         auth = AuthSecurityScanner(self.target_url, timeout=self.timeout)
         findings = auth.full_auth_scan()
+        
+        try:
+            jwt_scanner = JWTScanner(self.target_url, timeout=self.timeout)
+            findings.extend(jwt_scanner.scan())
+        except Exception as e: pass
+
         for f in findings:
             sev = f.get('severity', 'Medium')
             self._add_finding(
@@ -541,6 +574,19 @@ class ScanOrchestrator:
                 methodology_tags=['OWASP Top 10', 'OWASP ASVS', 'OWASP WSTG', 'NIST SP 800-115', 'PTES']
             )
 
+        self.live_detail = 'Testing specialized injection (Deserialization)...'
+        try:
+            deser = DeserializationScanner(self.target_url, timeout=self.timeout)
+            deser_findings = deser.scan()
+            all_injection_findings.extend(deser_findings)
+            for f in deser_findings:
+                self._add_finding(
+                    f.get('type', 'Deserialization'), f.get('severity', 'Critical'),
+                    f.get('url', self.target_url), f.get('evidence', '')[:200],
+                    f.get('evidence', '')[:500], extra=f
+                )
+        except Exception as e: pass
+
         return all_injection_findings
 
     def _phase_dependency_scan(self) -> list:
@@ -559,56 +605,7 @@ class ScanOrchestrator:
             )
         return dep_findings
 
-    def _phase_oast(self) -> dict:
-        self.live_detail = 'Setting up OAST callback detection for blind XXE/SSRF...'
-        cb = self.oast.generate_callback_url()
-        self.live_detail = f'OAST callback URL: {cb["http"][:50]}...'
 
-        xxe_payloads = self.oast.generate_xxe_payload(cb['http'])
-        ssrf_payloads = self.oast.generate_ssrf_payload(cb['http'])
-
-        blind_findings = []
-
-        # Start async polling immediately (non-blocking)
-        self.oast.start_async_poll(poll_delay=10, interval=3)
-
-        for page in (self.crawl_results.get('pages', []) or []):
-            url = page.get('url', '')
-            if not url:
-                continue
-            for xxe in [xxe_payloads['direct'], xxe_payloads['blind']]:
-                try:
-                    r = self.infrastructure.get_session().post(
-                        url, data=xxe, timeout=min(self.timeout, 10),
-                        headers={'Content-Type': 'application/xml'}
-                    )
-                except:
-                    pass
-            for ssrf_url in ssrf_payloads[:3]:
-                try:
-                    r = self.infrastructure.get_session().get(
-                        url, params={'url': ssrf_url, 'file': ssrf_url},
-                        timeout=min(self.timeout, 5)
-                    )
-                except:
-                    pass
-
-        self.live_detail = 'Checking for OAST callbacks...'
-        callbacks = self.oast.get_async_results(timeout=45)
-
-        if callbacks:
-            for cb_event in callbacks:
-                self._add_finding(
-                    'Out-of-Band Interaction Detected (Blind XXE/SSRF)', VulnSeverity.CRITICAL,
-                    self.target_url,
-                    f'OOB callback received from {cb_event.get("ip", "unknown")} via {cb_event.get("method", "unknown")} to {cb_event.get("path", "unknown")}',
-                    f'Callback: {json.dumps(cb_event)[:200]}',
-                    methodology_tags=['OWASP Top 10', 'OWASP WSTG', 'NIST SP 800-115']
-                )
-                blind_findings.append(cb_event)
-
-        self.oast.cleanup()
-        return {'callbacks': blind_findings, 'callback_url': cb}
 
     def _phase_ai(self):
         if not self.use_ai:

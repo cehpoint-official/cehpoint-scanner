@@ -65,7 +65,8 @@ class TestVerifier:
             'evidence': 'SQL error: syntax error near'
         }
         result = verifier.verify(finding)
-        assert 'verified' in result
+        assert result.get('verified') is False
+        assert result.get('confidence') == 'none'
 
     def test_verify_xss_known(self, verifier):
         finding = {
@@ -76,7 +77,8 @@ class TestVerifier:
             'evidence': 'Reflected XSS'
         }
         result = verifier.verify(finding)
-        assert 'verified' in result
+        assert result.get('verified') is False
+        assert result.get('confidence') == 'none'
 
     def test_verify_default_fallback(self, verifier):
         finding = {
@@ -144,8 +146,8 @@ class TestPassFail:
             'evidence': 'Missing header'
         }
         result = verifier.verify(finding)
-        assert 'verified' in result
-        assert isinstance(result['verified'], bool)
+        assert result.get('verified') is False
+        assert 'Observation' in result.get('method', '')
 
 
 class TestVerifySpecific:
@@ -157,7 +159,8 @@ class TestVerifySpecific:
             'evidence': 'X-Frame-Options not set'
         }
         result = verifier.verify(finding)
-        assert 'verified' in result
+        assert result.get('verified') is False
+        assert 'Observation' in result.get('method', '')
 
     def test_verify_observational_postmessage(self, verifier):
         finding = {
