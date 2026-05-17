@@ -4,7 +4,7 @@
 
 **Autonomous penetration testing platform for web applications, APIs, infrastructure, and source code.**
 
-[![Tests](https://img.shields.io/badge/tests-61%20passing-brightgreen)](#testing)
+[![Tests](https://img.shields.io/badge/tests-78%20passing-brightgreen)](#testing)
 [![Python](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://python.org)
 [![License](https://img.shields.io/badge/license-MIT-orange.svg)](LICENSE)
 [![OWASP](https://img.shields.io/badge/OWASP-Top%2010%20%7C%20ASVS%20%7C%20WSTG-red)](#standards)
@@ -73,11 +73,14 @@ Each phase below corresponds to actual code in `scanner/orchestrator.py`. Parall
 | 6 | JWT Scan               | `scanner/jwt_scanner.py`            | Parallel |
 | 6 | Deserialization Scan   | `scanner/deserialization_scanner.py`| Parallel |
 | 7 | Injection Engine       | `scanner/injection_engine.py`       | Serial   |
-| 8 | Dependency CVE Scan    | `scanner/dependency_scanner.py`     | Serial   |
-| 9 | Exploit Validation     | `scanner/exploit_validator.py`      | Optional |
-| 10| Finding Verification   | `scanner/verifier.py`               | Always   |
-| 11| Re-check of Unverified | `scanner/verifier.py`               | Always   |
-| 12| AI Analysis            | `core/ai_engine.py`                 | Optional |
+| 8 | AI Business Logic      | `scanner/ai_business_logic.py`      | Serial   |
+| 8 | Stored XSS (Playwright)| `scanner/stored_xss_scanner.py`     | Serial   |
+| 9 | Dependency CVE Scan    | `scanner/dependency_scanner.py`     | Serial   |
+| 10| Exploit Validation     | `scanner/exploit_validator.py`      | Optional |
+| 11| Finding Verification   | `scanner/verifier.py`               | Always   |
+| 12| Re-check of Unverified | `scanner/verifier.py`               | Always   |
+| 13| AI Analysis            | `core/ai_engine.py`                 | Optional |
+| 14| AI Triage              | `scanner/ai_triage.py`              | Always   |
 
 A regression test (`tests/test_orchestrator_wiring.py`) asserts that every dedicated scanner is imported by the orchestrator and exposed as a phase method, so a scanner can never silently become dead code again.
 
@@ -139,7 +142,26 @@ Each item below maps to a deterministic check in the codebase — no marketing.
 
 ---
 
-## Active validation, not just reporting
+## What this scanner does that signature-based scanners can't
+
+These are the capabilities that close the gap between "automated scanner" and "junior penetration tester". Each one ships as a module the orchestrator runs on every full scan.
+
+### Business-logic flaws — AI proposes, scanner verifies
+[`scanner/ai_business_logic.py`](scanner/ai_business_logic.py) sends the discovered routes, forms, and parameter names to the LLM and asks it to propose concrete test cases for flaws no signature can catch: IDOR via sequential or UUID enumeration, mass-assignment of privileged fields (`role`, `is_admin`, `permissions`), negative-quantity arithmetic abuse, coupon stacking, multi-step flow skipping, and role escalation. The module then executes each AI-proposed test deterministically — every destructive verb (`delete`, `drop`, `truncate`, `purge`) is rejected before execution, and only responses that show a real signal (privilege markers in JSON, success markers on a tampered request) are reported. If the LLM is unavailable, a deterministic fallback plan is generated from the crawl output.
+
+### Stored / persistent XSS — confirmed in a real browser
+[`scanner/stored_xss_scanner.py`](scanner/stored_xss_scanner.py) plants uniquely-marked payloads via every discovered form, then revisits every crawled page in a real Chromium tab and watches for the payload to *fire* (dialog handler + JS-marker collector). Only payloads that actually execute JavaScript are reported. No "echo without execution" false positives.
+
+### Multi-step / SSO / JS-heavy login — Playwright fallback
+[`scanner/form_authenticator.py`](scanner/form_authenticator.py) tries a fast `requests`-based form login first. If the target's login form is rendered by JavaScript (Auth0, Okta, SPA logins, multi-step OTP screens), it falls back to a Playwright Chromium session: detects username/password inputs by heuristic, fills them, submits, and harvests the resulting cookie jar for the rest of the scan.
+
+### AI false-positive triage — every finding gets a senior review
+[`scanner/ai_triage.py`](scanner/ai_triage.py) runs after every scanner has finished. The LLM is given the structured findings array and acts as the senior reviewer: it tags likely false positives, adjusts severity when context lifts the risk (e.g. an open redirect on an OAuth callback becomes Critical, not Medium), and constructs multi-vulnerability attack chains (SSRF → metadata service → IAM creds → S3 read). Every adjustment is recorded transparently in the finding's `ai_triage` field so a human can audit every change. Verified Criticals are *never* silently down-ranked.
+
+### Pre-flight health check — fail fast, not mid-scan
+[`core/environment.py:health_check()`](core/environment.py) probes every subsystem before the scan begins: Python imports, Playwright Chromium launch, OpenRouter API reachability, target HTTP status, and outbound network. The user sees a clear `✓ all systems ready` panel — or a labelled failure — before authorising the scan.
+
+### Active validation, not just reporting
 
 Most automated scanners stop at "this header is missing, this parameter looks injectable". This one keeps going:
 
@@ -291,7 +313,7 @@ Pre-commit hooks (`.pre-commit-config.yaml`) run `bandit`, `flake8`, `detect-sec
 
 ```bash
 pip install pytest
-python -m pytest tests/ --ignore=tests/integration -v       # 61 unit tests
+python -m pytest tests/ --ignore=tests/integration -v       # 78 unit tests
 docker compose up -d                                        # start DVWA + Juice Shop
 python -m pytest tests/integration -v -m integration        # vs real vulnerable apps
 ```

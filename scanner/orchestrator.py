@@ -31,6 +31,11 @@ from scanner.jwt_scanner import JWTScanner
 from scanner.padding_oracle_scanner import PaddingOracleScanner
 from scanner.deserialization_scanner import DeserializationScanner
 
+# AI-augmented + Playwright-augmented scanners (v5.3)
+from scanner.ai_business_logic import AIBusinessLogicScanner
+from scanner.stored_xss_scanner import StoredXSSScanner
+from scanner.ai_triage import AITriage
+
 cvss_calc = CVSS3Calculator()
 
 
@@ -78,6 +83,7 @@ class ScanOrchestrator:
         if validate:
             self.exploit_validator = ExploitValidator(timeout=timeout)
         self.exploit_validation_stats = {'attempted': 0, 'confirmed': 0, 'failed': 0}
+        self.ai_attack_chains = []
         self._apply_auth()
 
     def _apply_auth(self):
@@ -182,12 +188,23 @@ class ScanOrchestrator:
         injection_payloads = ai_guidance.get('custom_payloads', [])
         self._run_phase('injection', lambda: self._phase_injection(injection_payloads), progress_callback)
 
+        # AI-driven business-logic phase + Playwright stored-XSS phase
+        # (parallel, both AI/headless-aware, both safe no-ops if unavailable)
+        self._run_phase('business_logic', self._phase_business_logic, progress_callback)
+        if self.headless and self.headless_browser:
+            self._run_phase('stored_xss', self._phase_stored_xss, progress_callback)
+
         self._run_phase('dependency_scan', self._phase_dependency_scan, progress_callback)
 
         if self.validate:
             self._run_phase('exploit_validation', self._phase_exploit_validation, progress_callback)
 
         self._run_phase('ai_analysis', self._phase_ai, progress_callback)
+
+        # Post-scan AI triage: false-positive flagging, severity adjustments,
+        # multi-vulnerability attack-chain construction. Falls back to a
+        # deterministic duplicate-collapse when the LLM is unavailable.
+        self._run_phase('ai_triage', self._phase_ai_triage, progress_callback)
 
         unverified = [f for f in self.all_findings if not f.get('verified')]
         if unverified:
@@ -235,6 +252,7 @@ class ScanOrchestrator:
             'target': self.target_url,
             'exploit_validation': self.exploit_validation_stats,
             'headless_used': self.headless and self.headless_browser is not None and self.headless_browser.available,
+            'ai_attack_chains': self.ai_attack_chains,
         }
         try:
             storage = ScanStorage()
@@ -656,7 +674,84 @@ class ScanOrchestrator:
             )
         return dep_findings
 
+    def _phase_business_logic(self) -> list:
+        """AI proposes business-logic test cases; this phase executes the safe ones."""
+        self.live_detail = 'AI generating business-logic test cases (IDOR, mass-assignment, negative-amount, flow-skip)...'
+        try:
+            session = self.infrastructure.get_session()
+            scanner = AIBusinessLogicScanner(
+                self.target_url,
+                crawl_results=self.crawl_results,
+                session=session,
+                timeout=min(self.timeout, 10),
+            )
+            findings = scanner.scan()
+            for f in findings:
+                self._add_finding(
+                    f.get('type', 'Business Logic Flaw'),
+                    f.get('severity', 'Medium'),
+                    f.get('url', self.target_url),
+                    f.get('description', ''),
+                    f.get('evidence', ''),
+                    methodology_tags=f.get('methodology_tags', ['OWASP API Top 10', 'OWASP Top 10 A04']),
+                    extra=f.get('extra'),
+                )
+            self.live_last_finding = f'AI business-logic: {len(findings)} new findings'
+            return findings
+        except Exception as e:
+            self.live_detail = f'Business-logic phase issue: {str(e)[:60]}'
+            return []
 
+    def _phase_stored_xss(self) -> list:
+        """Submit XSS payloads via headless Chromium, revisit pages, watch for fires."""
+        if not self.headless_browser or not getattr(self.headless_browser, 'available', False):
+            return []
+        self.live_detail = 'Stored-XSS replay: planting payloads and revisiting pages in headless Chromium...'
+        try:
+            scanner = StoredXSSScanner(
+                self.target_url,
+                crawl_results=self.crawl_results,
+                headless_browser=self.headless_browser,
+                timeout=min(self.timeout, 15),
+            )
+            findings = scanner.scan()
+            for f in findings:
+                self._add_finding(
+                    f.get('type', 'Stored XSS'),
+                    f.get('severity', 'Critical'),
+                    f.get('url', self.target_url),
+                    f.get('description', ''),
+                    f.get('evidence', ''),
+                    methodology_tags=f.get('methodology_tags', ['OWASP Top 10 A03']),
+                    extra={'verification': f.get('verification')},
+                )
+                # The stored-XSS scanner already confirmed via browser execution
+                # → mark the finding verified at the orchestrator level too.
+                last = self.all_findings[-1] if self.all_findings else None
+                if last and last.get('type') == f.get('type') and last.get('url') == f.get('url'):
+                    last['verified'] = True
+                    last['verification'] = f.get('verification') or last.get('verification')
+            self.live_last_finding = f'Stored XSS: {len(findings)} confirmed via headless replay'
+            return findings
+        except Exception as e:
+            self.live_detail = f'Stored-XSS phase issue: {str(e)[:60]}'
+            return []
+
+    def _phase_ai_triage(self) -> dict:
+        """AI false-positive triage + attack-chain construction over the final findings."""
+        self.live_detail = 'AI triage: flagging false positives and constructing attack chains...'
+        try:
+            triage = AITriage(self.all_findings, self.target_url)
+            result = triage.run()
+            self.ai_attack_chains = triage.attack_chains
+            self.live_last_finding = (
+                f'AI triage: {len(result.get("false_positives", []))} FP flagged, '
+                f'{len(triage.attack_chains)} attack chains'
+            )
+            return {'triage_result': result, 'attack_chains': triage.attack_chains}
+        except Exception as e:
+            self.live_detail = f'AI triage issue: {str(e)[:60]}'
+            return {}
 
     def _phase_ai(self):
         if not self.use_ai:
