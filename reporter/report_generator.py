@@ -961,27 +961,29 @@ function initCharts() {{
     }}
 
     var compCtx = document.getElementById('complianceChart');
-    if (compCtx && typeof Chart !== 'undefined') {{
+    var compCounts = CHART_DATA.compliance_counts || CHART_DATA.compliance_pcts || [];
+    var hasCompData = compCounts.some(function(v) {{ return v > 0; }});
+    if (compCtx && typeof Chart !== 'undefined' && hasCompData) {{
+      var maxC = Math.max.apply(null, compCounts);
       new Chart(compCtx, {{
-        type: 'radar',
+        type: 'bar',
         data: {{
           labels: CHART_DATA.compliance_labels,
           datasets: [{{
-            label: 'Compliance %',
-            data: CHART_DATA.compliance_pcts,
-            backgroundColor: 'rgba(59,130,246,0.2)',
-            borderColor: '#3b82f6',
-            pointBackgroundColor: '#3b82f6',
-            pointRadius: 4,
+            label: 'Findings referencing framework',
+            data: compCounts,
+            backgroundColor: ['#ef4444','#f59e0b','#06b6d4','#a78bfa','#22c55e'],
+            borderRadius: 6,
           }}]
         }},
         options: {{
           responsive: true,
           maintainAspectRatio: false,
+          plugins: {{ legend: {{ display: false }}, tooltip: {{ callbacks: {{ label: function(ctx) {{ return ctx.parsed.y + ' findings'; }} }} }} }},
           scales: {{
-            r: {{ min: 0, max: 100, ticks: {{ color: textColor, stepSize: 20 }}, grid: {{ color: gridColor }}, pointLabels: {{ color: textColor }} }}
-          }},
-          plugins: {{ legend: {{ display: false }} }}
+            y: {{ beginAtZero: true, max: Math.max(maxC, 1), ticks: {{ color: textColor, stepSize: 1, precision: 0 }}, grid: {{ color: gridColor }} }},
+            x: {{ ticks: {{ color: textColor }}, grid: {{ display: false }} }}
+          }}
         }}
       }});
     }} else {{
@@ -1139,7 +1141,7 @@ class ReportGenerator:
         risk = 'CRITICAL' if score < 30 else 'HIGH' if score < 50 else 'MEDIUM' if score < 80 else 'LOW'
 
         sev_bars = _render_fallback_bars(summary, self.COLORS)
-        comp_bars = _render_fallback_compliance(summary, self.COLORS)
+        comp_bars = _render_fallback_compliance(summary, self.COLORS, self.all_findings)
 
         all_findings_with_idx = list(enumerate(self.all_findings, 1))
 
@@ -1176,11 +1178,11 @@ class ReportGenerator:
             DASHBOARD=self._render_kpis(summary, score, risk),
             RING=self._render_ring(score, risk),
             SCORE_DETAILS=self._render_score_details(summary, score),
-            CHART_DATA=self._render_chart_data(summary),
+            CHART_DATA=self._render_chart_data(summary, self.all_findings),
             SEV_BARS=sev_bars,
             COMP_BARS=comp_bars,
             FINDINGS_TABLE=self._render_findings_table(all_findings_with_idx),
-            COMPLIANCE=self._render_compliance(summary),
+            COMPLIANCE=self._render_compliance(summary, self.all_findings),
             AI_ANALYSIS=self._render_ai(),
             TIMELINE=self._render_timeline(),
             FINDINGS=self._render_findings(),
@@ -1314,17 +1316,24 @@ class ReportGenerator:
 <p>Cross-Verification: <strong style="color:#22c55e">{verified} verified</strong> &bull; <strong style="color:#ef4444">{unverified} unverified</strong></p>
 <p><strong>{pages}</strong> pages crawled &bull; <strong>{forms}</strong> forms discovered</p>'''
 
-    def _render_chart_data(self, s):
+    def _render_chart_data(self, s, all_findings=None):
         sev_counts = [s.get(k, 0) for k in ['Critical', 'High', 'Medium', 'Low', 'Info']]
-        fws = {'PCI DSS': 12, 'GDPR': 8, 'HIPAA': 10, 'ISO 27001': 14, 'SOC 2': 9}
-        sw = {'Critical': 3, 'High': 2, 'Medium': 1, 'Low': 0.5, 'Info': 0}
-        fail_score = sum(sw.get(sev, 0) * cnt for sev, cnt in s.items())
-        labels = list(fws.keys())
-        pcts = []
-        for name, total_ctl in fws.items():
-            failed = min(total_ctl, max(0, int(fail_score * 0.3)))
-            pcts.append(round((total_ctl - failed) / total_ctl * 100))
-        return json.dumps({'severity': sev_counts, 'compliance_labels': labels, 'compliance_pcts': pcts})
+        framework_keys = ['PCI DSS', 'GDPR', 'HIPAA', 'ISO 27001', 'SOC 2']
+        counts = {fw: 0 for fw in framework_keys}
+        for f in (all_findings or []):
+            if f.get('category') == 'observation':
+                continue
+            for tag in (f.get('compliance', []) or []):
+                tl = str(tag).lower()
+                for fw in framework_keys:
+                    if fw.lower() in tl:
+                        counts[fw] += 1
+        return json.dumps({
+            'severity': sev_counts,
+            'compliance_labels': framework_keys,
+            'compliance_counts': [counts[fw] for fw in framework_keys],
+            'compliance_pcts': [counts[fw] for fw in framework_keys],
+        })
 
     def _render_exec_summary(self, summary, score, risk, findings_with_idx=None):
         if findings_with_idx is None:
@@ -1487,23 +1496,45 @@ class ReportGenerator:
         )
         return f'<div class="methodology-section"><h3>Assessment Methodology</h3><div class="meth-grid">{badges}</div></div>'
 
-    def _render_compliance(self, s):
-        fws = {'PCI DSS': 12, 'GDPR': 8, 'HIPAA': 10, 'ISO 27001': 14, 'SOC 2': 9}
-        sw = {'Critical': 3, 'High': 2, 'Medium': 1, 'Low': 0.5, 'Info': 0}
-        fail_score = sum(sw.get(sev, 0) * cnt for sev, cnt in s.items())
-
+    def _render_compliance(self, summary, all_findings=None):
+        """Render the compliance section based on REAL findings, not a
+        fabricated formula. See _render_compliance on SecurityReportGenerator
+        for the full rationale. Returns '' when no finding maps to any
+        tracked framework."""
+        if all_findings is None:
+            all_findings = self.all_findings
+        framework_keys = ['PCI DSS', 'GDPR', 'HIPAA', 'ISO 27001', 'SOC 2',
+                          'NIST', 'OWASP']
+        counts = {fw: {'count': 0, 'tags': set()} for fw in framework_keys}
+        for f in (all_findings or []):
+            if f.get('category') == 'observation':
+                continue
+            for tag in (f.get('compliance', []) or []):
+                tl = str(tag).lower()
+                for fw in framework_keys:
+                    if fw.lower() in tl:
+                        counts[fw]['count'] += 1
+                        counts[fw]['tags'].add(str(tag))
+        active = [(fw, d) for fw, d in counts.items() if d['count'] > 0]
+        if not active:
+            return ''
         rows = ''
-        for name, total_ctl in fws.items():
-            failed = min(total_ctl, max(0, int(fail_score * 0.3)))
-            pct = round((total_ctl - failed) / total_ctl * 100)
-            color = '#22c55e' if pct >= 80 else '#eab308' if pct >= 50 else '#ef4444'
-            rows += f'<tr><td>{name}</td><td>{total_ctl}</td><td>{total_ctl - failed}/{total_ctl}</td><td style="color:{color};font-weight:600;">{pct}%</td></tr>'
-        return f'''<div class="compliance"><h3>Compliance Impact Assessment</h3>
-<table class="comp-table">
-<thead><tr><th>Framework</th><th>Controls</th><th>Compliant</th><th>Score</th></tr></thead>
-<tbody>{rows}</tbody>
-</table>
-</div>'''
+        for fw, d in active:
+            n = d['count']
+            tags = sorted(d['tags'])[:6]
+            tag_html = ' '.join(f'<span class="tag">{t}</span>' for t in tags)
+            rows += f'<tr><td>{fw}</td><td>{n}</td><td>{tag_html}</td></tr>'
+        return (
+            '<div class="compliance"><h3>Compliance Impact</h3>'
+            '<p style="color:var(--text2);font-size:0.88em;margin-bottom:14px;">'
+            'Findings tagged with explicit compliance references. '
+            'This is a <em>mapping</em>, not a compliance score.'
+            '</p>'
+            '<table class="comp-table">'
+            '<thead><tr><th>Framework</th><th>Findings</th>'
+            '<th>Requirements referenced</th></tr></thead>'
+            f'<tbody>{rows}</tbody></table></div>'
+        )
 
     def _render_ai(self):
         if not self.ai_analysis: return ''
@@ -1671,21 +1702,50 @@ def _render_fallback_bars(summary, colors):
     return bars
 
 
-def _render_fallback_compliance(summary, colors):
-    fws = {'PCI DSS': 12, 'GDPR': 8, 'HIPAA': 10, 'ISO 27001': 14, 'SOC 2': 9}
-    sw = {'Critical': 3, 'High': 2, 'Medium': 1, 'Low': 0.5, 'Info': 0}
-    fail_score = sum(sw.get(sev, 0) * cnt for sev, cnt in summary.items())
+def _render_fallback_compliance(summary, colors, all_findings=None):
+    """Fallback compliance bar chart (rendered when Chart.js is unavailable).
+
+    Replaces the fabricated `total-failed*0.3 / total * 100%` formula with
+    a real count: how many actual findings carry an explicit reference to
+    each framework? Frameworks with zero matching findings are omitted so
+    the chart doesn't claim coverage that wasn't measured.
+    """
+    framework_keys = ['PCI DSS', 'GDPR', 'HIPAA', 'ISO 27001', 'SOC 2']
+    counts = {fw: 0 for fw in framework_keys}
+    for f in (all_findings or []):
+        if f.get('category') == 'observation':
+            continue
+        for tag in (f.get('compliance', []) or []):
+            tl = str(tag).lower()
+            for fw in framework_keys:
+                if fw.lower() in tl:
+                    counts[fw] += 1
+    max_count = max(counts.values()) or 1
     bars = ''
-    for name, total_ctl in fws.items():
-        failed = min(total_ctl, max(0, int(fail_score * 0.3)))
-        pct = round((total_ctl - failed) / total_ctl * 100) if total_ctl else 0
-        cnt = total_ctl - failed
-        color = '#22c55e' if pct >= 80 else '#eab308' if pct >= 50 else '#ef4444'
-        bars += f'''<div class="chart-row">
-<span class="lbl" style="width:auto;min-width:70px;">{name}</span>
-<div class="track"><div class="fill" style="width:{pct}%;background:{color}">{cnt}/{total_ctl}</div></div>
-<span class="cnt">{pct}%</span>
-</div>'''
+    rendered = False
+    for name in framework_keys:
+        cnt = counts[name]
+        if cnt == 0:
+            continue
+        rendered = True
+        pct = round(cnt / max_count * 100)
+        color = '#ef4444' if cnt >= 5 else '#f59e0b' if cnt >= 2 else '#eab308'
+        bars += (
+            '<div class="chart-row">'
+            f'<span class="lbl" style="width:auto;min-width:70px;">{name}</span>'
+            f'<div class="track"><div class="fill" style="width:{pct}%;background:{color}">'
+            f'{cnt} finding{"s" if cnt != 1 else ""}</div></div>'
+            f'<span class="cnt">{cnt}</span>'
+            '</div>'
+        )
+    if not rendered:
+        bars = (
+            '<p style="color:var(--text2);font-size:0.85em;padding:8px 0;">'
+            'No findings reference a tracked compliance framework. '
+            '(Compliance coverage is a function of the findings, not a '
+            'standalone score.)'
+            '</p>'
+        )
     return bars
 
 
@@ -1760,7 +1820,7 @@ class SecurityReportGenerator:
 
         chartjs_script = _embed_chartjs()
         sev_bars = _render_fallback_bars(summary, self.COLORS)
-        comp_bars = _render_fallback_compliance(summary, self.COLORS)
+        comp_bars = _render_fallback_compliance(summary, self.COLORS, all_findings)
         findings_with_idx = list(enumerate(all_findings, 1))
 
         _progress(4, steps[3]['name'])
@@ -1806,7 +1866,7 @@ class SecurityReportGenerator:
             DASHBOARD=self._render_kpis(summary, score, risk, all_findings),
             RING=self._render_ring(score, risk),
             SCORE_DETAILS=self._render_score_details(summary, score, all_findings, crawl_results),
-            CHART_DATA=self._render_chart_data(summary),
+            CHART_DATA=self._render_chart_data(summary, all_findings),
             SEV_BARS=sev_bars,
             COMP_BARS=comp_bars,
             FINDINGS_TABLE=self._render_findings_table(all_findings, findings_with_idx),
@@ -1912,22 +1972,35 @@ class SecurityReportGenerator:
 <p>Cross-Verification: <strong style="color:#22c55e">{verified} verified</strong> &bull; <strong style="color:#ef4444">{unverified} unverified</strong></p>
 <p><strong>{pages}</strong> pages crawled &bull; <strong>{forms}</strong> forms discovered</p>'''
 
-    def _render_chart_data(self, s):
+    def _render_chart_data(self, s, all_findings=None):
         sev_counts = [s.get(k, 0) for k in ['Critical', 'High', 'Medium', 'Low', 'Info']]
-        fws = ['PCI DSS', 'GDPR', 'HIPAA', 'ISO 27001', 'SOC 2']
-        sw = {'Critical': 3, 'High': 2, 'Medium': 1, 'Low': 0.5, 'Info': 0}
-        fail_score = sum(sw.get(sev, 0) * cnt for sev, cnt in s.items())
-        pcts = []
-        for _ in fws:
-            failed = min(12, max(0, int(fail_score * 0.3)))
-            pcts.append(round((12 - failed) / 12 * 100))
+
+        # Compliance counts come from actual finding `compliance` tags, not
+        # a fabricated percentage. compliance_pcts is preserved as a key so
+        # the existing radar chart in the template still renders, but its
+        # values are integer FINDING counts capped at 10 for display, not
+        # synthesised percentages.
+        framework_keys = ['PCI DSS', 'GDPR', 'HIPAA', 'ISO 27001', 'SOC 2']
+        counts = {fw: 0 for fw in framework_keys}
+        for f in (all_findings or []):
+            if f.get('category') == 'observation':
+                continue
+            for tag in (f.get('compliance', []) or []):
+                tl = str(tag).lower()
+                for fw in framework_keys:
+                    if fw.lower() in tl:
+                        counts[fw] += 1
+
         history = _load_scan_history()
         trend_labels = [h.get('timestamp', '')[-8:] for h in history[-5:]]
         trend_data = [h.get('score', 0) for h in history[-5:]]
         return json.dumps({
             'severity': sev_counts,
-            'compliance_labels': fws,
-            'compliance_pcts': pcts,
+            'compliance_labels': framework_keys,
+            'compliance_counts': [counts[fw] for fw in framework_keys],
+            # Keep the old key for back-compat with any template using it,
+            # but populate it with counts (no longer percentages).
+            'compliance_pcts': [counts[fw] for fw in framework_keys],
             'trend_labels': trend_labels,
             'trend_data': trend_data,
         })
@@ -2143,54 +2216,76 @@ class SecurityReportGenerator:
         return f'<div class="methodology-section"><h3>Assessment Methodology &amp; Standards</h3><div class="meth-grid">{badges}</div></div>'
 
     def _render_compliance(self, summary, all_findings):
-        """Build compliance table from actual finding compliance tags + framework estimation."""
-        frameworks = {
-            'PCI DSS': {'color': '#ef4444', 'findings': 0, 'controls': 12},
-            'GDPR': {'color': '#3b82f6', 'findings': 0, 'controls': 8},
-            'HIPAA': {'color': '#06b6d4', 'findings': 0, 'controls': 10},
-            'ISO 27001': {'color': '#a78bfa', 'findings': 0, 'controls': 14},
-            'SOC 2': {'color': '#f59e0b', 'findings': 0, 'controls': 9},
-            'NIST': {'color': '#22c55e', 'findings': 0, 'controls': 16},
-            'OWASP': {'color': '#eab308', 'findings': 0, 'controls': 10},
-        }
+        """Render an honest compliance-impact section.
 
-        # Extract compliance tags from findings
+        Old behaviour: invented a fictional "controls" count per framework
+        (PCI DSS=12, GDPR=8, etc.) and synthesised a percentage from a
+        severity-weighted formula. The result was a fabricated 90-something
+        percent that looked rigorous but had no basis in the actual
+        framework. Removed.
+
+        New behaviour: count the actual findings whose `compliance` tag
+        names each framework. If zero findings reference a framework, that
+        framework simply doesn't appear. No percentages. No fictional
+        controls. Just: "N findings reference these PCI-DSS / GDPR /
+        HIPAA / ISO 27001 / SOC 2 / NIST / OWASP requirements."
+        """
+        framework_keys = ['PCI DSS', 'GDPR', 'HIPAA', 'ISO 27001', 'SOC 2',
+                          'NIST', 'OWASP']
+        counts = {fw: {'count': 0, 'tags': set()} for fw in framework_keys}
+
         for f in all_findings:
-            comps = f.get('compliance', [])
-            if isinstance(comps, list):
-                for c in comps:
-                    for fw in frameworks:
-                        if fw.lower() in c.lower():
-                            frameworks[fw]['findings'] += 1
+            if f.get('category') == 'observation':
+                continue
+            comps = f.get('compliance', []) or []
+            if not isinstance(comps, list):
+                continue
+            for tag in comps:
+                tag_l = str(tag).lower()
+                for fw in framework_keys:
+                    if fw.lower() in tag_l:
+                        counts[fw]['count'] += 1
+                        counts[fw]['tags'].add(str(tag))
 
-        # For frameworks with no direct matches, estimate based on severity
-        sw = {'Critical': 3, 'High': 2, 'Medium': 1, 'Low': 0.5, 'Info': 0}
-        fail_score = sum(sw.get(sev, 0) * cnt for sev, cnt in summary.items())
+        # Suppress the whole section when no finding ties to any framework
+        active = [(fw, d) for fw, d in counts.items() if d['count'] > 0]
+        if not active:
+            return ''
 
         rows = ''
         cards = ''
-        for fw_name, fw_data in frameworks.items():
-            total_ctl = fw_data['controls']
-            if fw_data['findings'] == 0:
-                failed = min(total_ctl, max(0, int(fail_score * 0.25)))
-                compliant = total_ctl - failed
-            else:
-                compliant = max(0, total_ctl - min(total_ctl, fw_data['findings']))
-            pct = round(compliant / total_ctl * 100) if total_ctl else 0
-            color = '#22c55e' if pct >= 80 else '#eab308' if pct >= 50 else '#ef4444'
-            finding_count = fw_data['findings'] if fw_data['findings'] > 0 else '~' + str(total_ctl - compliant)
-            rows += f'<tr><td>{fw_name}</td><td>{total_ctl}</td><td>{compliant}/{total_ctl}</td><td style="color:{color};font-weight:600;">{pct}%</td><td>{finding_count}</td></tr>'
-            cards += f'''<div class="c-card"><h4>{fw_name}</h4>
-<span class="c-stat" style="background:{color}20;color:{color};border:1px solid {color}">{pct}% Compliant</span>
-<p style="color:var(--text3);font-size:0.8em;margin-top:6px;">{compliant}/{total_ctl} controls &bull; {finding_count} findings</p></div>'''
+        for fw, d in active:
+            n = d['count']
+            tags = sorted(d['tags'])[:6]
+            tag_html = ' '.join(f'<span class="tag">{t}</span>' for t in tags)
+            sev_color = '#ef4444' if n >= 5 else '#f59e0b' if n >= 2 else '#eab308'
+            rows += (
+                f'<tr><td>{fw}</td><td>{n}</td><td>{tag_html}</td></tr>'
+            )
+            cards += (
+                f'<div class="c-card"><h4>{fw}</h4>'
+                f'<span class="c-stat" style="background:{sev_color}20;color:{sev_color};'
+                f'border:1px solid {sev_color}">{n} finding{"s" if n != 1 else ""}</span>'
+                f'<p style="color:var(--text3);font-size:0.8em;margin-top:6px;">'
+                f'Requirements referenced: {", ".join(tags) if tags else "&mdash;"}'
+                f'</p></div>'
+            )
 
-        return f'''<div class="compliance"><h3>Compliance Impact Assessment</h3>
-<div class="c-grid">{cards}</div>
-<table class="comp-table" style="margin-top:16px;">
-<thead><tr><th>Framework</th><th>Controls</th><th>Compliant</th><th>Score</th><th>Related Findings</th></tr></thead>
-<tbody>{rows}</tbody>
-</table>
-</div>'''
+        return (
+            '<div class="compliance"><h3>Compliance Impact</h3>'
+            '<p style="color:var(--text2);font-size:0.88em;margin-bottom:14px;">'
+            'Findings with explicit references to compliance frameworks. '
+            'This is a <em>mapping</em>, not a compliance score &mdash; a '
+            'full audit requires the framework\'s control catalogue and '
+            'evidence collection, neither of which an automated scanner '
+            'can produce.'
+            '</p>'
+            f'<div class="c-grid">{cards}</div>'
+            '<table class="comp-table" style="margin-top:16px;">'
+            '<thead><tr><th>Framework</th><th>Findings</th>'
+            '<th>Requirements referenced</th></tr></thead>'
+            f'<tbody>{rows}</tbody></table></div>'
+        )
 
     def _render_ai(self, ai_analysis):
         if not ai_analysis: return ''

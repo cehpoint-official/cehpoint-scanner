@@ -235,47 +235,121 @@ class ReconScanner:
             socket.setdefaulttimeout(old_timeout)
         return subdomains
 
+    # Files classified by what their presence actually means.
+    #
+    # PUBLIC_BY_DESIGN: standards-mandated or convention-mandated files that
+    #   are SUPPOSED to be reachable. robots.txt (RFC 9309), sitemap.xml
+    #   (sitemaps.org), security.txt (RFC 9116), favicon.ico, humans.txt
+    #   etc. Their presence is correct behavior, not a finding.
+    #
+    # PUBLIC_METADATA: files that are usually intentionally exposed and not
+    #   sensitive, but are useful recon. Reported only as Info observations
+    #   (no CVSS, no severity inflation): API specs, build-system manifests,
+    #   changelogs.
+    #
+    # SENSITIVE: files whose exposure is actually dangerous — credentials,
+    #   VCS metadata, server config, backups, debug endpoints, internal
+    #   admin consoles. These are the only ones that warrant Medium/High.
+    PUBLIC_BY_DESIGN_PATHS = {
+        '/robots.txt', '/sitemap.xml', '/sitemap_index.xml',
+        '/security.txt', '/.well-known/security.txt',
+        '/humans.txt', '/favicon.ico',
+        '/ads.txt', '/app-ads.txt',
+    }
+    PUBLIC_METADATA_PATHS = {
+        '/README.md', '/CHANGELOG.md', '/CHANGELOG',
+        '/openapi.json', '/openapi.yaml', '/swagger.json',
+        '/api/swagger.json', '/api/docs',
+        '/crossdomain.xml', '/clientaccesspolicy.xml',
+    }
+    SENSITIVE_PATHS_HIGH = {
+        '/.env', '/.env.local', '/.env.production',
+        '/.git/config', '/.git/HEAD', '/.svn/entries', '/.hg/store',
+        '/.htpasswd', '/wp-config.php', '/wp-config.bak',
+        '/database.yml', '/database.php',
+        '/db_backup.sql', '/backup.sql', '/dump.sql',
+    }
+    SENSITIVE_PATHS_MEDIUM = {
+        '/.DS_Store', '/.htaccess', '/.htaccess.bak',
+        '/config.php', '/config.js', '/config.json', '/config.xml',
+        '/web.config', '/nginx.conf', '/httpd.conf',
+        '/Dockerfile', '/docker-compose.yml', '/.dockerignore',
+        '/Jenkinsfile', '/.gitlab-ci.yml', '/.travis.yml',
+        '/package.json', '/bower.json', '/composer.json',
+        '/Gruntfile.js', '/gulpfile.js', '/webpack.config.js',
+        '/phpinfo.php', '/info.php', '/test.php',
+        '/server-status', '/server-info',
+        '/actuator', '/actuator/health', '/actuator/info', '/actuator/env',
+        '/metrics', '/prometheus',
+        '/console', '/admin/console',
+        '/backup', '/backups',
+    }
+
+    @classmethod
+    def _classify_path(cls, path: str) -> str:
+        """Return the category of a discovered path."""
+        if path in cls.PUBLIC_BY_DESIGN_PATHS:
+            return 'public_by_design'
+        if path in cls.PUBLIC_METADATA_PATHS:
+            return 'public_metadata'
+        if path in cls.SENSITIVE_PATHS_HIGH:
+            return 'sensitive_high'
+        if path in cls.SENSITIVE_PATHS_MEDIUM:
+            return 'sensitive_medium'
+        return 'unknown'
+
     def _find_interesting_files(self) -> list:
-        interesting = [
-            '/robots.txt', '/sitemap.xml', '/sitemap_index.xml', '/.well-known/security.txt',
-            '/security.txt', '/crossdomain.xml', '/clientaccesspolicy.xml',
-            '/.env', '/.git/config', '/.svn/entries', '/.DS_Store',
-            '/.htaccess', '/.htpasswd', '/config.php', '/config.js',
-            '/config.json', '/config.xml', '/database.yml', '/database.php',
-            '/wp-config.php', '/wp-config.bak', '/web.config',
-            '/Dockerfile', '/docker-compose.yml', '/.dockerignore',
-            '/Jenkinsfile', '/.gitlab-ci.yml', '/.travis.yml',
-            '/package.json', '/bower.json', '/composer.json',
-            '/Gruntfile.js', '/gulpfile.js', '/webpack.config.js',
-            '/nginx.conf', '/httpd.conf', '/.htaccess.bak',
-            '/README.md', '/CHANGELOG.md', '/CHANGELOG',
-            '/api/swagger.json', '/api/docs', '/swagger.json',
-            '/openapi.json', '/openapi.yaml',
-            '/phpinfo.php', '/info.php', '/test.php',
-            '/server-status', '/server-info',
-            '/actuator', '/actuator/health', '/actuator/info',
-            '/health', '/healthcheck', '/healthz',
-            '/metrics', '/prometheus', '/grafana',
-            '/console', '/admin/console',
-            '/backup', '/backups', '/db_backup.sql',
-        ]
+        # Every path the scanner probes
+        all_paths = (self.PUBLIC_BY_DESIGN_PATHS
+                     | self.PUBLIC_METADATA_PATHS
+                     | self.SENSITIVE_PATHS_HIGH
+                     | self.SENSITIVE_PATHS_MEDIUM)
+
+        # Many wildcard / catch-all hosts return 200 for ANY path with the
+        # same generic body. Probe a random-looking path first; if it
+        # returns 200, fingerprint that body so we can ignore identical
+        # responses for real probes.
+        import hashlib
+        import secrets
+        wildcard_hash = None
+        try:
+            probe_path = f'/__cehpoint_probe_{secrets.token_hex(6)}__'
+            probe_url = urljoin(self.target_url, probe_path)
+            probe_resp = self.session.get(probe_url, timeout=5, verify=False)
+            if probe_resp.status_code == 200:
+                wildcard_hash = hashlib.sha1(probe_resp.content[:4096]).hexdigest()
+        except Exception:
+            pass
 
         found = []
+
         def check_path(path):
             try:
                 url = urljoin(self.target_url, path)
                 resp = self.session.get(url, timeout=5, verify=False)
-                if resp.status_code == 200 and len(resp.text.strip()) > 0:
-                    content_type = resp.headers.get('Content-Type', '')
-                    size = len(resp.text)
-                    return {'path': path, 'url': url, 'status': 200,
-                            'size': size, 'type': content_type.split(';')[0]}
-            except:
-                pass
-            return None
+                if resp.status_code != 200:
+                    return None
+                body = resp.text or ''
+                if not body.strip():
+                    return None
+                # Suppress wildcard catch-all matches
+                if wildcard_hash is not None:
+                    if hashlib.sha1(resp.content[:4096]).hexdigest() == wildcard_hash:
+                        return None
+                content_type = resp.headers.get('Content-Type', '')
+                return {
+                    'path': path,
+                    'url': url,
+                    'status': 200,
+                    'size': len(body),
+                    'type': content_type.split(';')[0],
+                    'category': self._classify_path(path),
+                }
+            except Exception:
+                return None
 
         with safe_tpe(max_workers=20) as executor:
-            futures = {executor.submit(check_path, p): p for p in interesting}
+            futures = {executor.submit(check_path, p): p for p in all_paths}
             for future in as_completed(futures):
                 result = future.result()
                 if result:
