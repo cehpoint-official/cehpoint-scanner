@@ -1,6 +1,12 @@
 import os, sys
 import socket
 
+try:
+    from dotenv import load_dotenv
+    load_dotenv(override=True)
+except ImportError:
+    pass
+
 from cli import RICH_AVAIL, console, Table, Progress, SpinnerColumn, TextColumn
 from core.dependency_manager import ensure_dependencies, ensure_playwright
 
@@ -120,7 +126,7 @@ def setup_environment(prompt_ready: bool = True):
     console.print('[green]  ✓ Dependencies verified[/]')
 
     from dotenv import load_dotenv, set_key
-    load_dotenv()
+    load_dotenv(override=True)
 
     env_path = '.env'
     if not os.path.exists(env_path):
