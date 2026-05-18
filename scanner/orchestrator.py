@@ -36,6 +36,10 @@ from scanner.ai_business_logic import AIBusinessLogicScanner
 from scanner.stored_xss_scanner import StoredXSSScanner
 from scanner.ai_triage import AITriage
 
+# CMS-specific + JS-bundle scanners (v5.4)
+from scanner.wordpress_scanner import WordPressScanner
+from scanner.js_secret_extractor import JSSecretExtractor
+
 cvss_calc = CVSS3Calculator()
 
 
@@ -195,6 +199,13 @@ class ScanOrchestrator:
                 pass
 
         self.live_detail = 'Starting injection testing...'
+        # WordPress / CMS-specific scan (free no-op if site isn't WP) +
+        # JS-bundle secret & endpoint extraction. Both run BEFORE injection
+        # because they can add new endpoints to the crawl pool that the
+        # injection engine will then test.
+        self._run_phase('wordpress_scan', self._phase_wordpress, progress_callback)
+        self._run_phase('js_bundle_scan', self._phase_js_bundles, progress_callback)
+
         injection_payloads = ai_guidance.get('custom_payloads', [])
         self._run_phase('injection', lambda: self._phase_injection(injection_payloads), progress_callback)
 
@@ -694,6 +705,94 @@ class ScanOrchestrator:
                 extra=f
             )
         return dep_findings
+
+    def _phase_wordpress(self) -> list:
+        """WordPress-specific recon + vulnerability checks.
+
+        Runs a fast detection probe first; if the target isn't WordPress
+        the scanner is a no-op. On WP targets it adds: REST user enum,
+        author enum, xmlrpc.php pingback/multicall abuse, debug.log
+        exposure, plugin/theme enumeration, and reachable installer.
+        Plugins/themes discovered here are surfaced so the dependency
+        scanner can OSV-check their versions.
+        """
+        self.live_detail = 'WordPress / CMS-specific checks...'
+        try:
+            wp = WordPressScanner(self.target_url, timeout=min(self.timeout, 10))
+            findings = wp.scan()
+            if not findings:
+                return []
+            for f in findings:
+                self._add_finding(
+                    f['type'], f['severity'],
+                    f['url'], f['description'],
+                    f.get('evidence', ''),
+                    methodology_tags=f.get('methodology_tags',
+                                           ['OWASP Top 10 A05']),
+                    extra=f,
+                )
+            # Expose discovered plugins/themes to the dependency scanner
+            for f in findings:
+                if 'wp_plugins' in f:
+                    self.recon_data.setdefault('wp_plugins', []).extend(f['wp_plugins'])
+                if 'wp_themes' in f:
+                    self.recon_data.setdefault('wp_themes', []).extend(f['wp_themes'])
+                if 'wp_users' in f:
+                    self.recon_data.setdefault('wp_users', []).extend(f['wp_users'])
+            self.live_last_finding = f'WordPress scan: {len(findings)} findings'
+            return findings
+        except Exception as e:
+            self.live_detail = f'WordPress phase error: {str(e)[:60]}'
+            return []
+
+    def _phase_js_bundles(self) -> list:
+        """Fetch every JS file the crawler discovered, extract embedded
+        secrets, hidden API endpoints, JWTs, and source-map references.
+
+        Endpoints discovered inside JS are added to the crawl results so
+        the injection engine tests them too — this often surfaces
+        admin-only routes that aren't linked from the HTML.
+        """
+        js_urls = list(self.crawl_results.get('js_files', []) or [])
+        if not js_urls:
+            return []
+        self.live_detail = f'Scanning {len(js_urls)} JS bundles for secrets + hidden endpoints...'
+        try:
+            extractor = JSSecretExtractor(self.target_url, js_urls=js_urls,
+                                          timeout=min(self.timeout, 10))
+            result = extractor.scan()
+            findings = result.get('findings', [])
+            for f in findings:
+                self._add_finding(
+                    f['type'], f['severity'],
+                    f['url'], f['description'],
+                    f.get('evidence', ''),
+                    methodology_tags=f.get('methodology_tags',
+                                           ['OWASP Top 10 A02']),
+                    extra=f,
+                )
+            # Feed discovered endpoints back into the crawl results so the
+            # injection engine tests them in its next phase.
+            new_endpoints = result.get('discovered_endpoints', [])
+            if new_endpoints:
+                ep = self.crawl_results.get('endpoints', [])
+                if isinstance(ep, set):
+                    ep.update(new_endpoints)
+                else:
+                    seen = set(ep)
+                    for u in new_endpoints:
+                        if u not in seen:
+                            ep.append(u)
+                            seen.add(u)
+                self.crawl_results['endpoints'] = ep
+            self.live_last_finding = (
+                f'JS bundles: {len(findings)} secret/endpoint finding(s), '
+                f'{len(new_endpoints)} new endpoint(s) discovered'
+            )
+            return findings
+        except Exception as e:
+            self.live_detail = f'JS-bundle phase error: {str(e)[:60]}'
+            return []
 
     def _phase_business_logic(self) -> list:
         """AI proposes business-logic test cases; this phase executes the safe ones."""
