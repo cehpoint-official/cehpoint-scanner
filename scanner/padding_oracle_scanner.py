@@ -3,16 +3,14 @@ import base64
 import re
 from urllib.parse import urlparse, urljoin, quote
 from utils.helpers import VulnSeverity
+from scanner.infrastructure import build_hardened_session
 
 
 class PaddingOracleScanner:
     def __init__(self, target_url: str, timeout: int = 15):
         self.target_url = target_url
         self.timeout = timeout
-        self.session = requests.Session()
-        self.session.headers.update({
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        })
+        self.session = build_hardened_session(timeout=timeout)
         self.oracle_endpoints = ['/api/decrypt', '/api/validate', '/api/encrypt', '/api/verify', '/api/auth/decrypt']
         self.encrypted_cookie_names = ['auth', 'session', 'token', 'enc', 'cipher', 'encrypted', 's', 'id', 'user', 'data']
 

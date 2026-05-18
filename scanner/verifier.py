@@ -2,6 +2,7 @@ import requests, re, time, socket, random, base64, json as _json
 from urllib.parse import urlparse, urlencode
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import List
+from scanner.infrastructure import build_hardened_session
 
 
 def _retry_request(session, url, max_retries=2, timeout=8, method='GET', **kwargs):
@@ -20,11 +21,7 @@ def _retry_request(session, url, max_retries=2, timeout=8, method='GET', **kwarg
 
 class FindingVerifier:
     def __init__(self, timeout: int = 8, delay: float = 0.0, proxy: str = None):
-        self.session = requests.Session()
-        self.session.headers.update({
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-        })
-        self.session.verify = False
+        self.session = build_hardened_session(timeout=timeout)
         self.timeout = timeout
         self.delay = delay
         if proxy:
@@ -191,13 +188,17 @@ class FindingVerifier:
         try:
             parsed = urlparse(url)
             base = url.split('?')[0] if '?' in url else url
+            # Baseline-validated boolean check
             alts = [("1' OR SLEEP(0)--", "' AND 1=0 UNION SELECT 1--"), ("1 AND 1=1", "1 AND 1=0")]
             for tp, fp in alts:
                 try:
+                    r_base = self._get(f"{base}?x=1", timeout=min(self.timeout, 5))
                     r1 = self._get(f"{base}?x={tp}", timeout=min(self.timeout, 5))
                     r2 = self._get(f"{base}?x={fp}", timeout=min(self.timeout, 5))
-                    if abs(len(r1.text) - len(r2.text)) > 20:
-                        return self._pass('Boolean SQLi confirmed (re-check)', f'Response diff: {abs(len(r1.text)-len(r2.text))}B')
+                    diff_tb = abs(len(r1.text) - len(r_base.text))
+                    diff_tf = abs(len(r1.text) - len(r2.text))
+                    if diff_tb < 50 and diff_tf > 100:
+                        return self._pass('Boolean SQLi confirmed (re-check, baseline-validated)', f'True≈baseline ({diff_tb}B), false diverges by {diff_tf}B')
                 except:
                     continue
             return self._fail('No SQLi confirmation on re-check')
@@ -289,8 +290,10 @@ class FindingVerifier:
             parsed = urlparse(url)
             base = url.split('?')[0] if '?' in url else url
             import urllib.parse as _up
-            t_url = f"{base}?x={_up.quote('{\"$gt\":\"\"}')}"
-            f_url = f"{base}?x={_up.quote('{\"$ne\":\"\"}')}"
+            _nosql_gt = _up.quote('{"$gt":""}')
+            _nosql_ne = _up.quote('{"$ne":""}')
+            t_url = f"{base}?x={_nosql_gt}"
+            f_url = f"{base}?x={_nosql_ne}"
             r1 = self._get(t_url, timeout=min(self.timeout, 5))
             r2 = self._get(f_url, timeout=min(self.timeout, 5))
             if abs(len(r1.text) - len(r2.text)) > 20:
@@ -393,11 +396,14 @@ class FindingVerifier:
 
             for tp, fp in zip(true_payloads, false_payloads):
                 try:
+                    baseline_url = f"{base}?{param}=1"
                     true_url = f"{base}?{param}={tp}"
                     false_url = f"{base}?{param}={fp}"
+                    r_base = self._get(baseline_url)
                     r1 = self._get(true_url)
                     r2 = self._get(false_url)
-                    diff = abs(len(r1.text) - len(r2.text))
+                    diff_tf = abs(len(r1.text) - len(r2.text))
+                    diff_tb = abs(len(r1.text) - len(r_base.text))
 
                     time_payload = "1' OR SLEEP(2)-- -"
                     time_url = f"{base}?{param}={time_payload}"
@@ -411,9 +417,10 @@ class FindingVerifier:
                     if t_elapsed >= 1.5:
                         return self._pass('Time-based SQLi confirmed',
                                         f'Response time: {t_elapsed:.1f}s from sleep(2)')
-                    if diff > 30:
-                        return self._pass('Boolean-based SQLi confirmed via response size difference',
-                                        f'True/False response diff: {diff} bytes')
+                    # Baseline-validated: true must match baseline, false must diverge
+                    if diff_tb < 50 and diff_tf > 100:
+                        return self._pass('Boolean-based SQLi confirmed (baseline-validated)',
+                                        f'True≈baseline ({diff_tb}B diff), false diverges by {diff_tf}B')
                 except:
                     continue
             return self._fail('No boolean-based confirmation or timing evidence (likely false positive)')
@@ -682,8 +689,10 @@ class FindingVerifier:
             if not pairs: return self._fail('No parameters')
             param = pairs[0][0]
             base = url.split('?')[0]
-            t_url = f"{base}?{param}={requests.utils.quote('{\"$gt\":\"\"}')}"
-            f_url = f"{base}?{param}={requests.utils.quote('{\"$ne\":\"\"}')}"
+            _nosql_gt = requests.utils.quote('{"$gt":""}')
+            _nosql_ne = requests.utils.quote('{"$ne":""}')
+            t_url = f"{base}?{param}={_nosql_gt}"
+            f_url = f"{base}?{param}={_nosql_ne}"
             r1 = self._get(t_url, timeout=self.timeout)
             r2 = self._get(f_url, timeout=self.timeout)
             if abs(len(r1.text) - len(r2.text)) > 30:

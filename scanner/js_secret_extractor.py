@@ -22,6 +22,7 @@ import re
 from urllib.parse import urljoin, urlparse
 
 import requests
+from scanner.infrastructure import build_hardened_session
 
 
 # A trimmed subset of the SAST secret patterns — only those that actually
@@ -95,12 +96,8 @@ class JSSecretExtractor:
         self.target_host = urlparse(target_url).netloc.lower()
         self.js_urls = js_urls or []
         self.timeout = timeout
-        self.session = requests.Session()
-        self.session.verify = False
-        self.session.headers.update({
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-            'Accept': 'application/javascript,text/javascript,*/*;q=0.8',
-        })
+        self.session = build_hardened_session(timeout=timeout)
+        self.session.headers['Accept'] = 'application/javascript,text/javascript,*/*;q=0.8'
         self.findings: list[dict] = []
         self.endpoints: set[str] = set()
 

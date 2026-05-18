@@ -310,3 +310,241 @@ class InfrastructureManager:
 
     def get(self, url: str, **kwargs) -> requests.Response: return self.request("GET", url, **kwargs)
     def post(self, url: str, **kwargs) -> requests.Response: return self.request("POST", url, **kwargs)
+
+
+# ---------------------------------------------------------------------------
+# Hardened session factory
+# ---------------------------------------------------------------------------
+# Every scanner module historically creates its own bare requests.Session()
+# with a static User-Agent and zero retry logic. A single network hiccup
+# silently skips tests. This factory gives every module retry/backoff,
+# randomised UA, and proper TLS settings in a single line of code.
+
+def build_hardened_session(timeout: int = 15, max_retries: int = 3) -> requests.Session:
+    """Create a requests.Session pre-configured with retry logic,
+    randomised User-Agent, and TLS verification disabled.
+
+    Drop-in replacement for ``requests.Session()`` in any scanner module.
+    """
+    session = requests.Session()
+    retry_strategy = Retry(
+        total=max_retries,
+        backoff_factor=1,          # 1s → 2s → 4s exponential backoff
+        status_forcelist=[429, 500, 502, 503, 504],
+        allowed_methods=["HEAD", "GET", "POST", "PUT", "DELETE", "OPTIONS"],
+        raise_on_status=False,
+    )
+    adapter = HTTPAdapter(max_retries=retry_strategy)
+    session.mount("http://", adapter)
+    session.mount("https://", adapter)
+    session.headers.update({
+        'User-Agent': random.choice(USER_AGENTS),
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'en-US,en;q=0.9',
+    })
+    session.verify = False
+    return session
+
+
+# ---------------------------------------------------------------------------
+# WAF fingerprinting
+# ---------------------------------------------------------------------------
+# Before the active scan begins, we probe the target with a handful of
+# benign requests and inspect response headers / bodies for well-known WAF
+# signatures. When a WAF is detected we recommend a safe scan speed so the
+# scanner doesn't get IP-banned mid-run.
+
+class WAFResult:
+    """Holds the outcome of a WAF fingerprinting probe."""
+    __slots__ = ('detected', 'vendor', 'recommended_rate', 'evidence')
+
+    def __init__(self, detected: bool = False, vendor: str = 'None',
+                 recommended_rate: float = 10.0, evidence: str = ''):
+        self.detected = detected
+        self.vendor = vendor
+        self.recommended_rate = recommended_rate
+        self.evidence = evidence
+
+    def __repr__(self):
+        return (f'WAFResult(detected={self.detected}, vendor={self.vendor!r}, '
+                f'rate={self.recommended_rate}, evidence={self.evidence!r})')
+
+
+# Header-name → (substring to match in value, vendor name, safe req/s)
+_WAF_HEADER_SIGNATURES = [
+    # Cloudflare
+    ('server', 'cloudflare', 'Cloudflare', 2.0),
+    ('cf-ray', '', 'Cloudflare', 2.0),
+    ('cf-cache-status', '', 'Cloudflare', 2.0),
+    # AWS
+    ('x-amzn-requestid', '', 'AWS WAF / CloudFront', 3.0),
+    ('x-amz-cf-id', '', 'AWS CloudFront', 3.0),
+    ('x-amz-apigw-id', '', 'AWS API Gateway', 3.0),
+    # Akamai
+    ('x-akamai-transformed', '', 'Akamai', 2.0),
+    ('akamai-origin-hop', '', 'Akamai', 2.0),
+    # Sucuri
+    ('x-sucuri-id', '', 'Sucuri WAF', 1.5),
+    ('x-sucuri-cache', '', 'Sucuri WAF', 1.5),
+    # Imperva / Incapsula
+    ('x-iinfo', '', 'Imperva Incapsula', 1.5),
+    ('x-cdn', 'incapsula', 'Imperva Incapsula', 1.5),
+    # Fastly
+    ('x-served-by', '', 'Fastly', 3.0),
+    ('x-fastly-request-id', '', 'Fastly', 3.0),
+    # F5 BIG-IP
+    ('server', 'big-ip', 'F5 BIG-IP', 2.0),
+    ('x-wa-info', '', 'F5 BIG-IP', 2.0),
+    # ModSecurity
+    ('server', 'mod_security', 'ModSecurity', 3.0),
+    # Barracuda
+    ('server', 'barracuda', 'Barracuda WAF', 2.0),
+    # Wordfence (WordPress)
+    ('server', 'wordfence', 'Wordfence', 1.5),
+    # DDoS-Guard
+    ('server', 'ddos-guard', 'DDoS-Guard', 1.5),
+    # Vercel (edge functions)
+    ('server', 'vercel', 'Vercel Edge', 3.0),
+    ('x-vercel-id', '', 'Vercel Edge', 3.0),
+    # Netlify
+    ('server', 'netlify', 'Netlify', 3.0),
+    # Azure
+    ('x-azure-ref', '', 'Azure Front Door', 3.0),
+    # Google Cloud Armor
+    ('server', 'google frontend', 'Google Cloud Armor', 3.0),
+]
+
+# Body substrings that appear on common WAF block pages
+_WAF_BODY_SIGNATURES = [
+    ('attention required! | cloudflare', 'Cloudflare', 2.0),
+    ('enable javascript and cookies to continue', 'Cloudflare', 2.0),
+    ('access denied | sucuri', 'Sucuri WAF', 1.5),
+    ('sucuri website firewall', 'Sucuri WAF', 1.5),
+    ('request unsuccessful. incapsula', 'Imperva Incapsula', 1.5),
+    ('powered by incapsula', 'Imperva Incapsula', 1.5),
+    ('403 forbidden', 'Generic WAF', 3.0),
+    ('this request was blocked by the security rules', 'Generic WAF', 2.0),
+    ('web application firewall', 'Generic WAF', 2.0),
+    ('ddos-guard', 'DDoS-Guard', 1.5),
+    ('wordfence', 'Wordfence', 1.5),
+]
+
+
+class WAFDetector:
+    """Probes a target URL to fingerprint its WAF before scanning begins.
+
+    Usage::
+
+        waf = WAFDetector('https://example.com')
+        result = waf.detect()
+        if result.detected:
+            print(f'WAF: {result.vendor}  →  safe rate: {result.recommended_rate} req/s')
+    """
+
+    def __init__(self, target_url: str, timeout: int = 10):
+        self.target_url = target_url.rstrip('/')
+        self.timeout = timeout
+        self.session = build_hardened_session(timeout=timeout, max_retries=1)
+
+    def detect(self) -> WAFResult:
+        """Run header + body + trigger checks and return a WAFResult."""
+        # 1. Normal GET — check response headers
+        result = self._check_headers()
+        if result.detected:
+            return result
+
+        # 2. Check the response body for block-page signatures
+        result = self._check_body()
+        if result.detected:
+            return result
+
+        # 3. Send a suspicious-looking request to trigger the WAF
+        result = self._trigger_probe()
+        if result.detected:
+            return result
+
+        return WAFResult(detected=False, vendor='None',
+                         recommended_rate=10.0,
+                         evidence='No WAF signatures detected')
+
+    def _check_headers(self) -> WAFResult:
+        """Send a clean GET and inspect response headers."""
+        try:
+            r = self.session.get(self.target_url, timeout=self.timeout,
+                                 allow_redirects=True)
+        except requests.RequestException:
+            return WAFResult()
+
+        lower_headers = {k.lower(): v.lower() for k, v in r.headers.items()}
+
+        for hdr_name, substr, vendor, rate in _WAF_HEADER_SIGNATURES:
+            val = lower_headers.get(hdr_name, '')
+            if val and (not substr or substr in val):
+                return WAFResult(
+                    detected=True, vendor=vendor,
+                    recommended_rate=rate,
+                    evidence=f'Header {hdr_name}: {r.headers.get(hdr_name, "")}'
+                )
+        return WAFResult()
+
+    def _check_body(self) -> WAFResult:
+        """Inspect the body of the initial response for block-page text."""
+        try:
+            r = self.session.get(self.target_url, timeout=self.timeout,
+                                 allow_redirects=True)
+        except requests.RequestException:
+            return WAFResult()
+
+        body = (r.text or '').lower()
+        for substr, vendor, rate in _WAF_BODY_SIGNATURES:
+            if substr in body:
+                return WAFResult(
+                    detected=True, vendor=vendor,
+                    recommended_rate=rate,
+                    evidence=f'Body contains: "{substr[:60]}"'
+                )
+        return WAFResult()
+
+    def _trigger_probe(self) -> WAFResult:
+        """Send a benign but suspicious-looking request to see if a WAF blocks it."""
+        from urllib.parse import quote
+        # Benign payload that looks like SQLi but is harmless in a query string
+        trigger_param = quote("1' OR '1'='1")
+        sep = '&' if '?' in self.target_url else '?'
+        trigger_url = f"{self.target_url}{sep}__waftest={trigger_param}"
+
+        try:
+            r = self.session.get(trigger_url, timeout=self.timeout,
+                                 allow_redirects=True)
+        except requests.RequestException:
+            return WAFResult()
+
+        # If the trigger request got blocked (403/406/429) but the normal
+        # request succeeded, a WAF is actively filtering
+        if r.status_code in (403, 406, 429, 503):
+            # Try to identify the vendor from the block response
+            lower_headers = {k.lower(): v.lower() for k, v in r.headers.items()}
+            for hdr_name, substr, vendor, rate in _WAF_HEADER_SIGNATURES:
+                val = lower_headers.get(hdr_name, '')
+                if val and (not substr or substr in val):
+                    return WAFResult(
+                        detected=True, vendor=vendor,
+                        recommended_rate=rate,
+                        evidence=f'Trigger blocked ({r.status_code}), header {hdr_name}'
+                    )
+            # Generic block detection
+            body = (r.text or '').lower()
+            for substr, vendor, rate in _WAF_BODY_SIGNATURES:
+                if substr in body:
+                    return WAFResult(
+                        detected=True, vendor=vendor,
+                        recommended_rate=rate,
+                        evidence=f'Trigger blocked ({r.status_code}), body: "{substr[:40]}"'
+                    )
+            return WAFResult(
+                detected=True, vendor='Unknown WAF',
+                recommended_rate=2.0,
+                evidence=f'Trigger request blocked with HTTP {r.status_code}'
+            )
+        return WAFResult()
+

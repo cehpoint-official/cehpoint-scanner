@@ -2,17 +2,15 @@ import requests, re, time, json, random, string
 from urllib.parse import urljoin, quote, urlparse
 from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError
 from typing import Optional
+from scanner.infrastructure import build_hardened_session
 
 
 class InjectionEngine:
     def __init__(self, target_url: str, timeout: int = 15):
         self.target_url = target_url
         self.timeout = timeout
-        self.session = requests.Session()
+        self.session = build_hardened_session(timeout=timeout)
         self.custom_payloads = []
-        self.session.headers.update({
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        })
 
     def _build_url(self, base_url, param, payload):
         base = base_url.split('?')[0] if '?' in base_url else base_url
@@ -121,38 +119,68 @@ class InjectionEngine:
                     continue
 
             if not param_findings:
+                # Time-based SQLi: measure baseline first, require 2/3 confirmations
                 for payload, delay in time_payloads:
                     try:
+                        # Baseline: measure normal response time
+                        baseline_start = time.time()
+                        self.session.get(f"{base}?{param}=1", timeout=self.timeout, verify=False)
+                        baseline_time = time.time() - baseline_start
+
                         test_url = f"{base}?{param}={quote(payload)}"
-                        start = time.time()
-                        resp = self.session.get(test_url, timeout=min(self.timeout + 3, 10), verify=False)
-                        elapsed = time.time() - start
-                        if elapsed >= delay * 0.8:
+                        confirmed_delays = 0
+                        for _attempt in range(3):
+                            start = time.time()
+                            self.session.get(test_url, timeout=self.timeout + delay + 2, verify=False)
+                            elapsed = time.time() - start
+                            if elapsed >= delay * 0.8 and elapsed > baseline_time * 3:
+                                confirmed_delays += 1
+
+                        if confirmed_delays >= 2:
                             param_findings.append({
                                 'type': 'Time-Based Blind SQL Injection',
                                 'param': param,
                                 'payload': payload,
-                                'evidence': f'Response time: {elapsed:.1f}s (expected >{delay}s)',
+                                'evidence': f'Confirmed {confirmed_delays}/3 attempts delayed (baseline: {baseline_time:.1f}s)',
                                 'url': test_url,
-                                'confidence': 'medium',
+                                'confidence': 'high' if confirmed_delays == 3 else 'medium',
                             })
                             break
                     except:
                         continue
 
             if not param_findings:
+                # Boolean-based SQLi: compare true/false against a BASELINE
                 for true_payload, false_payload in blind_queries:
                     try:
+                        baseline_url = f"{base}?{param}=1"
                         true_url = f"{base}?{param}={quote(true_payload)}"
                         false_url = f"{base}?{param}={quote(false_payload)}"
+                        r_baseline = self.session.get(baseline_url, timeout=self.timeout, verify=False)
                         r_true = self.session.get(true_url, timeout=self.timeout, verify=False)
                         r_false = self.session.get(false_url, timeout=self.timeout, verify=False)
-                        if abs(len(r_true.text) - len(r_false.text)) > 50 or r_true.text != r_false.text:
+
+                        # Normalize: strip dynamic content (CSRF tokens, timestamps, nonces)
+                        def _normalize(text):
+                            text = re.sub(r'csrf[_-]?token["\s:=]+["\'][^"\']+["\']', '', text)
+                            text = re.sub(r'\d{10,}', '', text)  # timestamps
+                            text = re.sub(r'nonce=["\'][^"\']+["\']', '', text)
+                            return text.strip()
+
+                        norm_base = _normalize(r_baseline.text)
+                        norm_true = _normalize(r_true.text)
+                        norm_false = _normalize(r_false.text)
+
+                        # Only flag if true matches baseline AND false diverges significantly
+                        true_matches_baseline = abs(len(norm_true) - len(norm_base)) < 50
+                        false_diverges = abs(len(norm_true) - len(norm_false)) > 100
+
+                        if true_matches_baseline and false_diverges:
                             param_findings.append({
                                 'type': 'Boolean-Based Blind SQL Injection',
                                 'param': param,
                                 'payload': f'{true_payload} vs {false_payload}',
-                                'evidence': f'Response length difference: {abs(len(r_true.text)-len(r_false.text))} bytes',
+                                'evidence': f'Baseline-validated: true≈baseline, false differs by {abs(len(norm_true)-len(norm_false))}B',
                                 'url': base,
                                 'confidence': 'medium',
                             })
@@ -245,12 +273,26 @@ class InjectionEngine:
                     test_url = f"{base}?{param}={quote(xss['payload'])}"
                     resp = self.session.get(test_url, timeout=self.timeout, verify=False)
                     if xss['payload'] in resp.text and resp.status_code == 200:
+                        # Check if payload is HTML-encoded (not exploitable)
+                        escaped = xss['payload'].replace('<', '&lt;').replace('>', '&gt;')
+                        if escaped in resp.text:
+                            continue  # HTML-encoded, skip
+
+                        # Check Content-Type — JSON/XML responses don't execute scripts
+                        content_type = resp.headers.get('Content-Type', '').lower()
+                        if any(ct in content_type for ct in ['application/json', 'application/xml', 'text/plain']):
+                            continue  # Non-HTML context, skip
+
+                        # Check if inside HTML comment
+                        if f'<!--{xss["payload"]}' in resp.text or f'{xss["payload"]}-->' in resp.text:
+                            continue  # Inside comment, skip
+
                         param_findings.append({
                             'type': f'Reflected XSS ({xss["type"]})',
                             'param': param,
                             'payload': xss['payload'],
                             'url': test_url,
-                            'evidence': f'Payload reflected in response body',
+                            'evidence': f'Payload reflected unencoded in HTML context',
                             'confidence': 'high',
                         })
                         break
@@ -304,12 +346,22 @@ class InjectionEngine:
                 try:
                     resp = self._test_via_post(url, param, xss['payload'])
                     if resp and xss['payload'] in resp.text:
+                        # Check if payload is HTML-encoded (not exploitable)
+                        escaped = xss['payload'].replace('<', '&lt;').replace('>', '&gt;')
+                        if escaped in resp.text:
+                            continue  # HTML-encoded, skip
+
+                        # Check Content-Type — JSON/XML responses don't execute scripts
+                        content_type = resp.headers.get('Content-Type', '').lower()
+                        if any(ct in content_type for ct in ['application/json', 'application/xml', 'text/plain']):
+                            continue  # Non-HTML context, skip
+
                         findings.append({
                             'type': f'Reflected XSS via POST ({xss["type"]})',
                             'param': param,
                             'payload': xss['payload'],
                             'url': url,
-                            'evidence': f'POST parameter reflects unencoded payload',
+                            'evidence': f'POST parameter reflects unencoded payload in HTML context',
                             'confidence': 'high',
                         })
                         break
@@ -717,8 +769,10 @@ class InjectionEngine:
                 except: continue
             else:
                 try:
-                    true_url = f"{base}?{param}={quote('{\"$gt\":\"\"}')}"
-                    false_url = f"{base}?{param}={quote('{\"$ne\":\"\"}')}"
+                    _nosql_gt = quote('{"$gt":""}')
+                    _nosql_ne = quote('{"$ne":""}')
+                    true_url = f"{base}?{param}={_nosql_gt}"
+                    false_url = f"{base}?{param}={_nosql_ne}"
                     r1 = self.session.get(true_url, timeout=self.timeout, verify=False)
                     r2 = self.session.get(false_url, timeout=self.timeout, verify=False)
                     if len(r1.text) != len(r2.text):
@@ -1099,7 +1153,8 @@ class InjectionEngine:
             base = url.split('?')[0] if '?' in url else url
             original_resp = None
             try:
-                original_resp = self.session.get(f"{base}?{param}={quote('{\"test\": \"value\"}')}", timeout=self.timeout, verify=False)
+                _json_payload = quote('{"test": "value"}')
+                original_resp = self.session.get(f"{base}?{param}={_json_payload}", timeout=self.timeout, verify=False)
             except:
                 continue
             for payload in json_payloads:

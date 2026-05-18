@@ -6,16 +6,14 @@ import hashlib
 import re
 from urllib.parse import urljoin, urlparse
 from utils.helpers import VulnSeverity
+from scanner.infrastructure import build_hardened_session
 
 
 class JWTScanner:
     def __init__(self, target_url: str, timeout: int = 15):
         self.target_url = target_url
         self.timeout = timeout
-        self.session = requests.Session()
-        self.session.headers.update({
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        })
+        self.session = build_hardened_session(timeout=timeout)
         self.jwks_endpoints = [
             '/.well-known/jwks.json',
             '/jwks.json',

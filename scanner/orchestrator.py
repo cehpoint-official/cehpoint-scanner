@@ -17,7 +17,7 @@ from scanner.network_scanner import NetworkScanner
 from scanner.exploit_engine import ExploitEngine
 from scanner.advanced_recon import AdvancedRecon
 from scanner.fuzzer import Fuzzer
-from scanner.infrastructure import InfrastructureManager
+from scanner.infrastructure import InfrastructureManager, WAFDetector, build_hardened_session
 from scanner.verifier import FindingVerifier
 from scanner.vulnerability_scanner import VulnerabilityScanner
 from scanner.exploit_validator import ExploitValidator
@@ -148,6 +148,34 @@ class ScanOrchestrator:
                 self.headless_browser = None
                 self.live_detail = f'Headless browser unavailable: {str(e)[:40]}'
 
+        # ── WAF Fingerprinting ─────────────────────────────────────────────
+        # Probe before any other module touches the target so we can
+        # auto-throttle if a high-sensitivity WAF is detected.
+        self.waf_result = None
+        try:
+            self.live_detail = 'Fingerprinting WAF / CDN...'
+            waf_detector = WAFDetector(self.target_url, timeout=min(self.timeout, 10))
+            self.waf_result = waf_detector.detect()
+            if self.waf_result.detected:
+                waf_rate = self.waf_result.recommended_rate
+                self.live_detail = (
+                    f'WAF detected: {self.waf_result.vendor} '
+                    f'— throttling to {waf_rate} req/s'
+                )
+                # Only lower the rate, never raise it above what user asked
+                if self.rate_limit <= 0 or waf_rate < self.rate_limit:
+                    self.rate_limit = waf_rate
+                    try:
+                        from scanner.infrastructure import enable_global_rate_limit
+                        enable_global_rate_limit(self.rate_limit)
+                    except Exception:
+                        pass
+            else:
+                self.live_detail = 'No WAF detected — proceeding at full speed'
+        except Exception:
+            pass
+        # ──────────────────────────────────────────────────────────────────
+
         self._run_phase('reconnaissance', self._phase_recon, progress_callback)
 
         parallel_group_1 = [
@@ -274,6 +302,12 @@ class ScanOrchestrator:
             'exploit_validation': self.exploit_validation_stats,
             'headless_used': self.headless and self.headless_browser is not None and self.headless_browser.available,
             'ai_attack_chains': self.ai_attack_chains,
+            'waf': {
+                'detected': self.waf_result.detected if self.waf_result else False,
+                'vendor': self.waf_result.vendor if self.waf_result else 'Unknown',
+                'recommended_rate': self.waf_result.recommended_rate if self.waf_result else 10.0,
+                'evidence': self.waf_result.evidence if self.waf_result else '',
+            } if self.waf_result else None,
         }
         try:
             storage = ScanStorage()

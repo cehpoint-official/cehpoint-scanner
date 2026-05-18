@@ -3,6 +3,7 @@ from urllib.parse import urljoin, urlparse, urlencode, parse_qs
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Optional
 from utils.helpers import safe_tpe
+from scanner.infrastructure import build_hardened_session
 
 
 class Fuzzer:
@@ -12,11 +13,8 @@ class Fuzzer:
         self.domain = self.parsed.netloc
         self.timeout = timeout
         self.workers = workers
-        self.session = requests.Session()
-        self.session.headers.update({
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-            'Accept': '*/*',
-        })
+        self.session = build_hardened_session(timeout=timeout)
+        self.session.headers['Accept'] = '*/*'
 
     COMMON_PATHS = [
         'admin', 'login', 'api', 'backup', 'config', '.git', '.env',
