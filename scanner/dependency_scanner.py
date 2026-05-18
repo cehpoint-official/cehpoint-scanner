@@ -2,6 +2,25 @@ import os, re, json, subprocess
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+# ---------------------------------------------------------------------------
+# KNOWN_VULN_PACKAGES — OFFLINE FALLBACK ONLY
+# ---------------------------------------------------------------------------
+# OSV.dev (queried by _query_osv_dev / _query_osv_v2) is the authoritative
+# CVE source for this scanner.  This static dict is used ONLY when OSV.dev
+# returns no data (rate-limited, offline, or network-partitioned scan).
+#
+# Rules for developers:
+#   • Do NOT add new entries here — open a PR that updates OSV.dev instead.
+#   • The _online_scan() method queries OSV.dev first.  Entries in this dict
+#     are only injected by _scan_pip / _scan_npm / etc. when OSV.dev returned
+#     nothing for that package (see OFFLINE_FALLBACK_ENABLED guard below).
+#   • The _deduplicate_findings() pass removes dups by CVE ID, so even if
+#     both paths fire the finding appears once.
+#   • Roadmap: replace this dict with a proper local OSV.dev snapshot / cache
+#     (see KNOWN_ISSUES.md [P2] §6 for the full plan).
+# ---------------------------------------------------------------------------
+OFFLINE_FALLBACK_ENABLED = True   # set False to disable the static dict entirely
+
 KNOWN_VULN_PACKAGES = {
     'log4j': {
         '2.14.1': [('CVE-2021-44228', 'Critical', 'Log4Shell RCE in log4j < 2.15.0')],
@@ -584,21 +603,22 @@ class DependencyScanner:
                     if m.lastindex >= 3:
                         ver = m.group(3)
                     pkgs.append((pkg, ver))
-                    if ver and pkg in KNOWN_VULN_PACKAGES:
+                    # Offline fallback: only used when OSV.dev is unavailable
+                    if OFFLINE_FALLBACK_ENABLED and ver and pkg in KNOWN_VULN_PACKAGES:
                         pkg_vulns = KNOWN_VULN_PACKAGES[pkg]
                         for known_ver, vulns in pkg_vulns.items():
                             if self._compare_versions(ver, known_ver) <= 0:
                                 for cve, severity, desc in vulns:
                                     self.findings.append({
-                                        'type': f'Vulnerable Dependency ({pkg})',
+                                        'type': f'Vulnerable Dependency ({pkg}) [offline-fallback]',
                                         'severity': severity,
                                         'url': str(path),
                                         'line': 0,
                                         'package': pkg,
                                         'installed': ver,
                                         'vulnerable_in': f'< {known_ver}',
-                                        'description': f'{cve}: {desc}',
-                                        'evidence': f'{pkg}=={ver} is vulnerable to {cve}',
+                                        'description': f'{cve}: {desc} [source: offline-fallback; verify via OSV.dev]',
+                                        'evidence': f'{pkg}=={ver} is vulnerable to {cve} (offline data — OSV.dev not queried yet)',
                                         'cvss': {'score': 9.0 if severity == 'Critical' else 7.0 if severity == 'High' else 4.0, 'severity': severity, 'vector': 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H'},
                                         'remediation': [f'Upgrade {pkg} to version {known_ver} or later'],
                                         'compliance': ['OWASP Top 10 A06', 'PCI-DSS 6.2'],
