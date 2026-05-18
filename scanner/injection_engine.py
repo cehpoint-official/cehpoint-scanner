@@ -2,17 +2,15 @@ import requests, re, time, json, random, string
 from urllib.parse import urljoin, quote, urlparse
 from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError
 from typing import Optional
+from scanner.infrastructure import build_hardened_session
 
 
 class InjectionEngine:
     def __init__(self, target_url: str, timeout: int = 15):
         self.target_url = target_url
         self.timeout = timeout
-        self.session = requests.Session()
+        self.session = build_hardened_session(timeout=timeout)
         self.custom_payloads = []
-        self.session.headers.update({
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        })
 
     def _build_url(self, base_url, param, payload):
         base = base_url.split('?')[0] if '?' in base_url else base_url

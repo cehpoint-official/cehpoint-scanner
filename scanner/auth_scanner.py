@@ -1,6 +1,7 @@
 import requests, json, re, base64, hashlib, hmac, time
 from urllib.parse import urljoin, urlparse, quote
 from typing import Optional
+from scanner.infrastructure import build_hardened_session
 
 
 class AuthSecurityScanner:
@@ -9,10 +10,7 @@ class AuthSecurityScanner:
         self.parsed = urlparse(target_url)
         self.domain = self.parsed.netloc
         self.timeout = timeout
-        self.session = requests.Session()
-        self.session.headers.update({
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-        })
+        self.session = build_hardened_session(timeout=timeout)
 
     def scan_jwt(self) -> list:
         findings = []

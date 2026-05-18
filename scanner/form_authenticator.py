@@ -2,6 +2,7 @@ import asyncio
 import requests
 import re
 from urllib.parse import urljoin, urlparse
+from scanner.infrastructure import build_hardened_session
 
 
 class FormAuthenticator:
@@ -10,10 +11,7 @@ class FormAuthenticator:
         self.username = username
         self.password = password
         self.timeout = timeout
-        self.session = requests.Session()
-        self.session.headers.update({
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-        })
+        self.session = build_hardened_session(timeout=timeout)
         self._auth_cookies = {}
         self._auth_headers = {}
 

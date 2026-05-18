@@ -3,6 +3,7 @@ from urllib.parse import urljoin, urlparse, quote
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from utils.helpers import safe_tpe, VulnSeverity
 from typing import Optional
+from scanner.infrastructure import build_hardened_session
 
 
 class APIScanner:
@@ -11,11 +12,9 @@ class APIScanner:
         self.parsed = urlparse(target_url)
         self.domain = self.parsed.netloc
         self.timeout = timeout
-        self.session = requests.Session()
-        self.session.headers.update({
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-            'Accept': 'application/json, text/plain, */*',
-        })
+        self.session = build_hardened_session(timeout=timeout)
+        # Keep JSON Accept header for API scanning
+        self.session.headers['Accept'] = 'application/json, text/plain, */*'
         self.findings = []
 
     def _add_finding(self, vuln_type, severity, url, description, evidence='', methodology_tags=None, param=None):
