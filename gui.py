@@ -14,6 +14,12 @@ import traceback
 import threading
 from datetime import datetime
 
+try:
+    from dotenv import load_dotenv, set_key
+    load_dotenv(override=True)
+except ImportError:
+    pass
+
 from PySide6.QtCore import Qt, QThread, Signal, Slot, QSize, QTimer
 from PySide6.QtGui import QFont, QColor, QIcon, QTextCursor, QBrush
 from PySide6.QtWidgets import (
@@ -21,7 +27,7 @@ from PySide6.QtWidgets import (
     QFrame, QLabel, QPushButton, QLineEdit, QCheckBox, QComboBox,
     QStackedWidget, QTableWidget, QTableWidgetItem, QTextEdit,
     QProgressBar, QScrollArea, QSplitter, QHeaderView, QFileDialog,
-    QListWidget, QListWidgetItem, QSizePolicy
+    QListWidget, QListWidgetItem, QSizePolicy, QDialog
 )
 
 # Core imports from the main scanner modules
@@ -47,6 +53,10 @@ QWidget {
     font-size: 13px;
 }
 
+QDialog {
+    background-color: #121216;
+}
+
 /* Sidebar Styling */
 QFrame#sidebar {
     background-color: #121216;
@@ -61,7 +71,7 @@ QLabel#brandLabel {
     padding: 10px 0px;
 }
 
-QPushButton.sidebar-btn {
+QPushButton[class="sidebar-btn"] {
     background-color: transparent;
     border: none;
     color: #8e8e9a;
@@ -72,12 +82,12 @@ QPushButton.sidebar-btn {
     border-radius: 6px;
 }
 
-QPushButton.sidebar-btn:hover {
+QPushButton[class="sidebar-btn"]:hover {
     background-color: #1b1b22;
     color: #ffffff;
 }
 
-QPushButton.sidebar-btn:checked {
+QPushButton[class="sidebar-btn"]:checked {
     background-color: #1b1b22;
     color: #00F0FF;
     border-left: 3px solid #00F0FF;
@@ -85,21 +95,21 @@ QPushButton.sidebar-btn:checked {
 }
 
 /* Content Area Card Styling */
-QFrame.card {
+QFrame[class="card"] {
     background-color: #16161c;
     border: 1px solid #23232c;
     border-radius: 8px;
     padding: 16px;
 }
 
-QLabel.card-title {
+QLabel[class="card-title"] {
     color: #ffffff;
     font-size: 15px;
     font-weight: bold;
     margin-bottom: 8px;
 }
 
-QLabel.section-subtitle {
+QLabel[class="section-subtitle"] {
     color: #8e8e9a;
     font-size: 11px;
 }
@@ -137,7 +147,7 @@ QCheckBox::indicator:checked {
 }
 
 /* Buttons */
-QPushButton.btn-primary {
+QPushButton[class="btn-primary"] {
     background-color: #00F0FF;
     color: #0a0a0f;
     font-weight: bold;
@@ -147,15 +157,15 @@ QPushButton.btn-primary {
     font-size: 13px;
 }
 
-QPushButton.btn-primary:hover {
+QPushButton[class="btn-primary"]:hover {
     background-color: #33f3ff;
 }
 
-QPushButton.btn-primary:pressed {
+QPushButton[class="btn-primary"]:pressed {
     background-color: #00c0cc;
 }
 
-QPushButton.btn-secondary {
+QPushButton[class="btn-secondary"] {
     background-color: #23232c;
     color: #ffffff;
     font-weight: bold;
@@ -164,7 +174,7 @@ QPushButton.btn-secondary {
     padding: 10px 20px;
 }
 
-QPushButton.btn-secondary:hover {
+QPushButton[class="btn-secondary"]:hover {
     background-color: #2b2b36;
 }
 
@@ -236,7 +246,90 @@ QScrollArea {
     border: none;
     background-color: transparent;
 }
+
 """
+
+# -----------------------------------------------------------------------------
+# ApiKeyDialog - Themed OpenRouter API Key Request
+# -----------------------------------------------------------------------------
+class ApiKeyDialog(QDialog):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("AI Copilot Activation — Cehpoint Enterprise")
+        self.setModal(True)
+        self.resize(500, 320)
+        self.setWindowFlags(self.windowFlags() & ~Qt.WindowContextHelpButtonHint)
+        self.init_ui()
+
+    def init_ui(self):
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(24, 24, 24, 24)
+        layout.setSpacing(16)
+
+        # Header Title
+        header = QLabel("COGNITIVE AI LINK ACTIVATION")
+        header.setStyleSheet("font-size: 16px; font-weight: bold; color: #00F0FF; letter-spacing: 1px;")
+        layout.addWidget(header)
+
+        # Description
+        desc = QLabel(
+            "Establish a secure link to the Cehpoint AI Copilot using OpenRouter.<br><br>"
+            "This empowers the scanner with advanced cognitive capabilities: dynamic vulnerability chaining, "
+            "automated WAF evasion recommendations, intelligent recon guidance, and professional CVSS report summaries."
+        )
+        desc.setWordWrap(True)
+        desc.setStyleSheet("color: #b0b0b8; font-size: 12px; line-height: 1.4;")
+        layout.addWidget(desc)
+
+        # Key Input Form
+        form_layout = QVBoxLayout()
+        form_layout.setSpacing(6)
+        
+        lbl_key = QLabel("OPENROUTER API KEY")
+        lbl_key.setStyleSheet("color: #ffffff; font-size: 11px; font-weight: bold; letter-spacing: 0.5px;")
+        form_layout.addWidget(lbl_key)
+
+        self.key_input = QLineEdit()
+        self.key_input.setPlaceholderText("sk-or-v1-...")
+        self.key_input.setEchoMode(QLineEdit.Password)
+        self.key_input.setStyleSheet(
+            "background-color: #1d1d26; border: 1px solid #2e2e3b; border-radius: 6px; padding: 10px; color: #ffffff;"
+        )
+        form_layout.addWidget(self.key_input)
+        
+        # Link to obtain key
+        lbl_link = QLabel(
+            "Don't have a key? Get a free API key at "
+            "<a href='https://openrouter.ai/keys' style='color: #00F0FF; text-decoration: none;'><b>openrouter.ai/keys</b></a>"
+        )
+        lbl_link.setOpenExternalLinks(True)
+        lbl_link.setStyleSheet("font-size: 11px; color: #8e8e9a;")
+        form_layout.addWidget(lbl_link)
+
+        layout.addLayout(form_layout)
+        layout.addSpacing(10)
+
+        # Action Buttons
+        btn_layout = QHBoxLayout()
+        btn_layout.setSpacing(12)
+
+        self.btn_activate = QPushButton("Activate AI Channel")
+        self.btn_activate.setProperty("class", "btn-primary")
+        self.btn_activate.setCursor(Qt.PointingHandCursor)
+        self.btn_activate.clicked.connect(self.accept)
+        
+        self.btn_skip = QPushButton("Skip / Use Fallback")
+        self.btn_skip.setProperty("class", "btn-secondary")
+        self.btn_skip.setCursor(Qt.PointingHandCursor)
+        self.btn_skip.clicked.connect(self.reject)
+
+        btn_layout.addWidget(self.btn_skip)
+        btn_layout.addWidget(self.btn_activate)
+        layout.addLayout(btn_layout)
+
+    def get_api_key(self):
+        return self.key_input.text().strip()
+
 
 # -----------------------------------------------------------------------------
 # Background Scanner Thread Worker
@@ -527,8 +620,8 @@ class CehpointScannerApp(QMainWindow):
         self.create_ai_chat_tab()
         self.create_reports_tab()
 
-        # Run initial quick health pre-flight check in background
-        QTimer.singleShot(100, self.run_quick_preflight)
+        # Check API key on first startup and run health pre-flight check in background
+        QTimer.singleShot(100, self.check_api_key_and_start_preflight)
 
     def navigation_clicked(self):
         sender = self.sender()
@@ -720,6 +813,40 @@ class CehpointScannerApp(QMainWindow):
 
         layout.addStretch()
         self.content_stack.addWidget(page)
+
+    def check_api_key_and_start_preflight(self):
+        try:
+            from dotenv import load_dotenv, set_key
+            load_dotenv(override=True)
+        except:
+            pass
+
+        # Create .env if missing so set_key doesn't fail
+        if not os.path.exists('.env'):
+            try:
+                with open('.env', 'w') as f:
+                    f.write('# Cehpoint Scanner Configuration\n')
+                    f.write('OPENROUTER_API_KEY=\n')
+            except Exception as e:
+                print(f"Failed to create .env file: {e}")
+
+        api_key = os.getenv('OPENROUTER_API_KEY', '')
+        if not api_key or api_key == 'your_api_key_here':
+            dialog = ApiKeyDialog(self)
+            if dialog.exec() == QDialog.Accepted:
+                new_key = dialog.get_api_key()
+                if new_key:
+                    try:
+                        set_key('.env', 'OPENROUTER_API_KEY', new_key)
+                    except Exception as e:
+                        print(f"Failed to write to .env: {e}")
+                    os.environ['OPENROUTER_API_KEY'] = new_key
+                    try:
+                        load_dotenv(override=True)
+                    except:
+                        pass
+
+        self.run_quick_preflight()
 
     def run_quick_preflight(self):
         def worker():
@@ -1110,13 +1237,7 @@ class CehpointScannerApp(QMainWindow):
                     response = "The OpenRouter API Key is not configured or offline. Please set the OPENROUTER_API_KEY value in your .env file to enable this AI consulting channel."
                 else:
                     prompt = f"You are a Senior Penetration Tester advising a developer. Keep your response highly technical, detailed, and actionable. Developer asked:\n{msg}"
-                    result = ai._query_llm(prompt)
-                    if isinstance(result, dict) and 'error' in result:
-                        response = f"AI consult channel returned an error: {result.get('error')}"
-                    elif isinstance(result, dict):
-                        response = result.get('summary') or json.dumps(result, indent=2)
-                    else:
-                        response = str(result)
+                    response = ai.chat_query(prompt)
                 
                 # Append response on main thread
                 QTimer.singleShot(0, lambda: self.chat_display.append(f"<br><span style='color: #39FF14;'><b>[AI Pentester]</b></span> {response}"))
@@ -1419,10 +1540,12 @@ class CehpointScannerApp(QMainWindow):
 # Main Execution Trigger
 # -----------------------------------------------------------------------------
 if __name__ == '__main__':
-    # Fix standard character encoding inside Windows Command Shell
+    # Fix standard character encoding inside Windows Command Shell (if console exists)
     import io
-    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
-    sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8', errors='replace')
+    if sys.stdout is not None and hasattr(sys.stdout, 'buffer'):
+        sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
+    if sys.stderr is not None and hasattr(sys.stderr, 'buffer'):
+        sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8', errors='replace')
 
     # Initialize PySide6
     app = QApplication(sys.argv)

@@ -34,16 +34,14 @@ def run_compilation():
     # 3. Assemble compile options
     # We will build as a windowed application (no background cmd console popup)
     cmd = [
-        "pyinstaller",
+        sys.executable,
+        "-m",
+        "PyInstaller",
         "--noconfirm",
         "--onefile",
         "--windowed",
         "--name=CehpointScanner",
-        # Include our core, scanner, and reports assets folders
-        "--add-data=core;core",
-        "--add-data=scanner;scanner",
-        "--add-data=templates;templates",
-        # Embed key assets and configs if they exist
+        # Embed key modules
         "--hidden-import=PySide6",
         "--hidden-import=PySide6.QtCore",
         "--hidden-import=PySide6.QtGui",
