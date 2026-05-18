@@ -2,6 +2,7 @@ import requests, re, time, socket, random, base64, json as _json
 from urllib.parse import urlparse, urlencode
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import List
+from scanner.infrastructure import build_hardened_session
 
 
 def _retry_request(session, url, max_retries=2, timeout=8, method='GET', **kwargs):
@@ -20,11 +21,7 @@ def _retry_request(session, url, max_retries=2, timeout=8, method='GET', **kwarg
 
 class FindingVerifier:
     def __init__(self, timeout: int = 8, delay: float = 0.0, proxy: str = None):
-        self.session = requests.Session()
-        self.session.headers.update({
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-        })
-        self.session.verify = False
+        self.session = build_hardened_session(timeout=timeout)
         self.timeout = timeout
         self.delay = delay
         if proxy:
