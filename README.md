@@ -122,7 +122,7 @@ Each item below maps to a deterministic check in the codebase — no marketing.
 - K8s API anonymous auth, Docker socket exposure, HTTP/2 h2c downgrade
 
 **Specialised scanners**
-- XXE: classic, blind OOB, XInclude, SVG, error-based, SOAP, DTD retrieval
+- XXE: classic, XInclude, SVG, error-based, SOAP, DTD retrieval *(blind OOB requires `--oast-server` — not yet shipped, see `KNOWN_ISSUES.md [P1] #3`)*
 - HTTP Request Smuggling: CL.TE, TE.CL, TE.TE (3 obfuscations), h2c downgrade, cache poisoning
 - Padding Oracle: CBC-PKCS7 via cookie + parameter differential
 - Insecure Deserialization: Java (`rO0AB`), PHP (`O:`/`a:`/`s:`), Python pickle (`\x80\x04`), .NET ViewState, Node.js prototype pollution
@@ -374,7 +374,7 @@ main.py                          Entry point
 │   ├── verifier.py              Multi-method verification + recheck
 │   ├── infrastructure.py        Sessions, WAF bypass, proxy, token-bucket rate limiter
 │   ├── form_authenticator.py    CSRF-aware form login automation
-│   └── oast_detector.py         Out-of-band callback (used by XXE scanner)
+│   └── ai_business_logic.py     LLM-proposed test cases + deterministic fallback
 ├── reporter/
 │   ├── report_generator.py      HTML with Chart.js, compliance matrix
 │   ├── docx_reporter.py         Professional DOCX

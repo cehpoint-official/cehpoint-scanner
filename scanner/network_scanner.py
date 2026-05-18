@@ -557,12 +557,36 @@ class NetworkScanner:
                 pass
 
     def _check_heartbleed(self):
+        """
+        Check for Heartbleed (CVE-2014-0160).
+
+        Detection logic:
+          - Send a TLS Heartbeat Request with an oversized payload_length (0xffff = 65535).
+          - A VULNERABLE server echoes back content_type=0x18 (heartbeat) with a large
+            record_length (≥32 bytes) because it copies requested_payload_size bytes
+            from heap memory — this is the actual memory leak.
+          - A PATCHED server responds with content_type=0x15 (TLS Alert, e.g. close_notify)
+            and a tiny payload (~2 bytes). It NEVER reflects 0x18 back.
+          - The previous `len(response) > 7` check was a catastrophic false-positive because
+            even a minimal TLS Alert is >7 bytes. This version parses the 5-byte TLS record
+            header and requires BOTH conditions before reporting:
+              1. content_type == 0x18  (it IS a heartbeat response, not an alert)
+              2. record_length >= 32   (meaningful data was leaked — not just the 3-byte HB header)
+        """
+        # requested payload size embedded in the heartbeat we send
+        REQUESTED_PAYLOAD_SIZE = 0xffff  # 65535 bytes
+        # Minimum suspicious response length: heartbeat header (3 B) + some leaked bytes
+        MIN_LEAK_LENGTH = 32
+        HEARTBEAT_CONTENT_TYPE = 0x18
+        ALERT_CONTENT_TYPE = 0x15
+
         tls_ports = [443, 8443, 9443]
         for port in tls_ports:
             try:
                 sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
                 sock.settimeout(self.timeout)
                 sock.connect((self.ip, port))
+
                 # TLS ClientHello (TLS 1.0) with Heartbeat extension
                 client_hello = bytes([
                     0x16, 0x03, 0x01, 0x00, 0x31, 0x01, 0x00, 0x00, 0x2d, 0x03, 0x01,
@@ -584,21 +608,51 @@ class NetworkScanner:
                 if not response:
                     sock.close()
                     continue
-                # Send TLS Heartbeat Request with oversized payload
-                # Type: 1 (request), payload_len: 0xffff (65535), payload: empty, padding: 16 bytes
-                heartbeat_payload = bytes([0x18, 0x03, 0x01, 0x00, 0x03, 0x01, 0xff, 0xff])
+
+                # Send TLS Heartbeat Request with oversized payload_length=0xffff
+                # Record format: content_type(1) | version(2) | length(2) | type(1) | payload_len(2)
+                heartbeat_payload = bytes([
+                    0x18,        # content_type: heartbeat
+                    0x03, 0x01,  # version: TLS 1.0
+                    0x00, 0x03,  # record length: 3 bytes (type + payload_len)
+                    0x01,        # heartbeat_type: request
+                    0xff, 0xff,  # payload_length: 65535 (oversized — triggers the bug)
+                ])
                 sock.sendall(heartbeat_payload)
-                heartbeat_response = sock.recv(4096)
+                heartbeat_response = b''
+                try:
+                    heartbeat_response = sock.recv(65540)
+                except (socket.error, OSError):
+                    pass
                 sock.close()
-                if len(heartbeat_response) > 7:
+
+                # Parse TLS record header (5 bytes): content_type | version(2) | record_length(2)
+                if len(heartbeat_response) < 5:
+                    continue
+                content_type = heartbeat_response[0]
+                record_length = (heartbeat_response[3] << 8) | heartbeat_response[4]
+
+                # Vulnerable: server echoed a heartbeat response (0x18) with significant data
+                if content_type == HEARTBEAT_CONTENT_TYPE and record_length >= MIN_LEAK_LENGTH:
                     self._add_finding(
                         'Heartbleed (CVE-2014-0160)',
                         VulnSeverity.CRITICAL,
                         f'https://{self.domain}:{port}',
-                        f'Server on port {port} is vulnerable to Heartbleed - memory leak via oversized Heartbeat payload',
-                        f'Response length: {len(heartbeat_response)} bytes (expected ≤ 7 for empty payload)',
+                        (
+                            f'Server on port {port} is vulnerable to Heartbleed. '
+                            f'It echoed a TLS Heartbeat response (0x18) with {record_length} bytes '
+                            f'when only 3 were expected — indicating heap memory leakage.'
+                        ),
+                        (
+                            f'content_type=0x{content_type:02x} (0x18=heartbeat), '
+                            f'record_length={record_length} bytes '
+                            f'(requested payload_size={REQUESTED_PAYLOAD_SIZE})'
+                        ),
                         ['OWASP Top 10', 'SSL/TLS Security', 'CVE-2014-0160'],
                     )
+                # Patched: server sent an alert (0x15) — explicitly NOT flagged
+                # (content_type == ALERT_CONTENT_TYPE → no finding, as expected)
+
             except (socket.error, ssl.SSLError, OSError):
                 pass
 
