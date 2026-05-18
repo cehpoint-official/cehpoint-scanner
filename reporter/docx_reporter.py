@@ -364,16 +364,29 @@ class DocxReportGenerator:
         run.font.color.rgb = RGBColor(0xcc, 0x00, 0x00)
 
     def _generate_summary(self):
+        """Return a dict {Critical, High, Medium, Low, Info} of finding counts.
+
+        Counts only entries with category != 'observation' so informational
+        findings don't inflate the score. Every caller in this module treats
+        the return value as that dict.
+        """
         vulnerabilities = [f for f in self.all_findings if f.get('category') != 'observation']
-        observations = [f for f in self.all_findings if f.get('category') == 'observation']
         s = {'Critical': 0, 'High': 0, 'Medium': 0, 'Low': 0, 'Info': 0}
         for f in vulnerabilities:
             sev = f.get('severity', 'Info')
-            if sev in s: s[sev] += 1
-        total = sum(s.values())
-        weights = {'Critical': 25, 'High': 15, 'Medium': 10, 'Low': 5}
-        total = sum(count * weights.get(sev, 1) for sev, count in summary.items())
-        return max(0, min(100, 100 - total))
+            if sev in s:
+                s[sev] += 1
+        return s
+
+    def _calc_score(self, summary):
+        """Compute a 0-100 security score from a severity-counts dict.
+
+        Critical findings deduct most aggressively; Info findings are
+        unweighted. A target with no vulnerabilities scores 100.
+        """
+        weights = {'Critical': 25, 'High': 15, 'Medium': 10, 'Low': 5, 'Info': 0}
+        penalty = sum(count * weights.get(sev, 1) for sev, count in summary.items())
+        return max(0, min(100, 100 - penalty))
 
     def _get_overall_risk(self):
         s = self._generate_summary()
