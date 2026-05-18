@@ -14,14 +14,14 @@ except ImportError:
 CSS = """
 * { margin: 0; padding: 0; box-sizing: border-box; }
 :root {
+  --bg: #f8fafc; --bg2: #ffffff; --bg3: #f1f5f9; --border: #e2e8f0;
+  --text: #1a202c; --text2: #475569; --text3: #64748b;
+  --accent: #2563eb; --accent2: #1d4ed8; --danger: #dc2626;
+  --success: #16a34a; --warning: #d97706; --info: #0891b2; --purple: #9333ea;
+}
+[data-theme="dark"] {
   --bg: #0b0f1a; --bg2: #111827; --bg3: #1a2332; --border: #1e293b;
   --text: #e2e8f0; --text2: #94a3b8; --text3: #64748b;
-  --accent: #3b82f6; --accent2: #2563eb; --danger: #ef4444;
-  --success: #22c55e; --warning: #f59e0b; --info: #06b6d4; --purple: #a78bfa;
-}
-[data-theme="light"] {
-  --bg: #f8fafc; --bg2: #ffffff; --bg3: #f1f5f9; --border: #e2e8f0;
-  --text: #0f172a; --text2: #475569; --text3: #94a3b8;
 }
 body { font-family: 'Inter','Segoe UI',system-ui,sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; }
 .container { max-width: 1280px; margin: 0 auto; padding: 0 24px; }
@@ -756,7 +756,7 @@ MINIMAL_CHART_JS = """
 # HTML TEMPLATE
 # ============================================================
 HTML_TEMPLATE = """<!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
@@ -787,7 +787,9 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 <!-- EXECUTIVE SUMMARY -->
 {EXEC_SUMMARY}
 
-<div class="controls">
+{COMPLIANT_BLOCK}
+
+<div class="controls" style="{CONTROLS_STYLE}">
 <input type="text" id="search" placeholder="Search findings..." oninput="filterFindings()">
 <select id="sevFilter" onchange="filterFindings()">
 <option value="all">All Severities</option>
@@ -827,7 +829,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 {TREND_CHART}
 
 <!-- CHARTS -->
-<div class="chart-section" style="display:flex;flex-wrap:wrap;gap:20px;">
+<div class="chart-section" style="{CONTROLS_STYLE};display:flex;flex-wrap:wrap;gap:20px;">
 <div style="flex:1;min-width:280px;background:var(--bg2);border:1px solid var(--border);border-radius:16px;padding:20px;">
 <h3 style="margin-bottom:12px;font-size:1em;">Severity Distribution</h3>
 <div class="chart-canvas-wrap" id="severityChartWrap">
@@ -861,7 +863,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 {TIMELINE}
 
 <!-- DETAILED FINDINGS -->
-<h2 style="margin-bottom:16px;font-size:1.3em;">Detailed Findings</h2>
+{FINDINGS_HEADER}
 <div class="findings">
 {FINDINGS}
 </div>
@@ -1175,6 +1177,9 @@ class ReportGenerator:
             DURATION='N/A',
             RISK=risk,
             EXEC_SUMMARY=self._render_exec_summary(summary, score, risk, all_findings_with_idx),
+            COMPLIANT_BLOCK='',
+            CONTROLS_STYLE='',
+            FINDINGS_HEADER='<h2 style="margin-bottom:16px;font-size:1.3em;">Detailed Findings</h2>',
             DASHBOARD=self._render_kpis(summary, score, risk),
             RING=self._render_ring(score, risk),
             SCORE_DETAILS=self._render_score_details(summary, score),
@@ -1853,6 +1858,19 @@ class SecurityReportGenerator:
 
         _progress(8, steps[7]['name'])
 
+        has_findings = len(all_findings) > 0
+        compliant_block = ''
+        controls_style = ''
+        findings_header = '<h2 style="margin-bottom:16px;font-size:1.3em;">Detailed Findings</h2>'
+        
+        if not has_findings:
+            compliant_block = '''<div style="background:var(--bg2);border:1px solid var(--success);border-radius:12px;padding:30px;text-align:center;margin-bottom:28px;">
+<h3 style="color:var(--success);font-size:1.4em;margin-bottom:8px;">[+] Status: Compliant</h3>
+<p style="color:var(--text);font-size:1.05em;">No vulnerabilities or exposure vectors identified during this assessment lifecycle.</p>
+</div>'''
+            controls_style = 'display: none;'
+            findings_header = ''
+
         return HTML_TEMPLATE.format(
             CSS=CSS,
             CHARTJS_SCRIPT=chartjs_script,
@@ -1863,21 +1881,24 @@ class SecurityReportGenerator:
             DURATION=duration,
             RISK=risk,
             EXEC_SUMMARY=exec_summary,
+            COMPLIANT_BLOCK=compliant_block,
+            CONTROLS_STYLE=controls_style,
+            FINDINGS_HEADER=findings_header,
             DASHBOARD=self._render_kpis(summary, score, risk, all_findings),
             RING=self._render_ring(score, risk),
             SCORE_DETAILS=self._render_score_details(summary, score, all_findings, crawl_results),
             CHART_DATA=self._render_chart_data(summary, all_findings),
             SEV_BARS=sev_bars,
             COMP_BARS=comp_bars,
-            FINDINGS_TABLE=self._render_findings_table(all_findings, findings_with_idx),
-            COMPLIANCE=self._render_compliance(summary, all_findings),
-            AI_ANALYSIS=self._render_ai(ai_analysis),
-            TIMELINE=self._render_timeline(ai_analysis),
-            FINDINGS=self._render_findings(all_findings),
+            FINDINGS_TABLE=self._render_findings_table(all_findings, findings_with_idx) if has_findings else '',
+            COMPLIANCE=self._render_compliance(summary, all_findings) if has_findings else '',
+            AI_ANALYSIS=self._render_ai(ai_analysis) if has_findings else '',
+            TIMELINE=self._render_timeline(ai_analysis) if has_findings else '',
+            FINDINGS=self._render_findings(all_findings) if has_findings else '',
             CRAWL=self._render_crawl(crawl_results),
             METHODOLOGY=self._render_methodology(methodologies),
-            COVERAGE=coverage_html,
-            TREND_CHART=trend_html,
+            COVERAGE=coverage_html if has_findings else '',
+            TREND_CHART=trend_html if has_findings else '',
         )
 
     def _add_compliance_mapping(self, findings):
