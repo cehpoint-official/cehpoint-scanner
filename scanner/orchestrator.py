@@ -303,29 +303,40 @@ class ScanOrchestrator:
         self.recon_data = data
 
         if data.get('interesting_files'):
-            for f in data['interesting_files'][:10]:
-                sev = VulnSeverity.HIGH if any(x in f['path'] for x in ['.git', '.env', 'backup', 'sql', 'config']) else VulnSeverity.MEDIUM
+            for f in data['interesting_files'][:20]:
+                category = f.get('category', 'unknown')
+                # Public-by-design files (robots.txt, sitemap.xml, security.txt,
+                # favicon.ico, humans.txt, ads.txt) are NOT findings. Their
+                # presence is correct, standards-compliant behavior.
+                if category == 'public_by_design':
+                    continue
+                # Public metadata (README, openapi.json, package.json) is a
+                # recon datapoint, not a vulnerability. Skip entirely; the
+                # crawler/fuzzer can still flag it later if it leads to
+                # something exploitable.
+                if category == 'public_metadata':
+                    continue
+                # Real concern paths get their actual severity.
+                if category == 'sensitive_high':
+                    sev = VulnSeverity.HIGH
+                elif category == 'sensitive_medium':
+                    sev = VulnSeverity.MEDIUM
+                else:
+                    # Unknown category — be conservative
+                    sev = VulnSeverity.LOW
                 self._add_finding(
-                    f"Sensitive File: {f['path']}", sev,
-                    f['url'], f"Exposed sensitive file: {f['path']} ({f['size']} bytes)",
-                    f['url'], evidence_full=str(f)
+                    f"Sensitive File Exposed: {f['path']}", sev,
+                    f['url'],
+                    f"{f['path']} returned HTTP 200 with {f['size']} bytes of content "
+                    f"({f.get('type','unknown content type')}). This file typically "
+                    f"contains credentials, configuration, or version-control metadata "
+                    f"and should not be reachable from the public web.",
+                    f['url'], evidence_full=str(f),
                 )
 
-        if data.get('waf', {}).get('detected'):
-            self._add_finding(
-                f"WAF Detected: {data['waf']['name']}", VulnSeverity.INFO,
-                self.target_url, f"Web Application Firewall detected: {data['waf']['name']}",
-                str(data['waf']), evidence_full=str(data['waf'])
-            )
-
-        techs = data.get('technologies', [])
-        if techs:
-            tech_str = ', '.join(techs[:15])
-            self._add_finding(
-                'Technology Stack', VulnSeverity.INFO,
-                self.target_url, f'Detected technologies: {tech_str}',
-                tech_str
-            )
+        # WAF detection and technology stack are recon datapoints, not
+        # findings. They get attached to the recon section of the report
+        # for context but do not pollute the findings list.
 
         return data
 
@@ -891,30 +902,23 @@ class ScanOrchestrator:
         data = recon.full_advanced_recon()
         self.advanced_recon_data = data
 
-        ct = data.get('ct', [])
-        if ct:
-            self._add_finding('Certificate Transparency Subdomains', VulnSeverity.INFO,
-                self.target_url, f'{len(ct)} subdomains discovered via crt.sh', ', '.join(ct[:10]))
+        # Subdomains discovered via crt.sh, wayback URLs, generated Google
+        # dorks, and WHOIS registration data are RECON ARTIFACTS, not
+        # findings. They get exposed via results['advanced_recon'] for the
+        # report's recon section. They MUST NOT appear in the findings
+        # list — WHOIS data is public-by-design; a generated Google dork is
+        # the scanner's own search query, not a vulnerability of the target.
 
-        buckets = data.get('buckets', [])
-        for b in buckets:
-            self._add_finding(b['type'], VulnSeverity.HIGH if b['status'] == 200 else VulnSeverity.MEDIUM,
-                b['url'], f'Cloud bucket {b["bucket"]}: {b["evidence"]}', str(b))
-
-        wayback = data.get('wayback', [])
-        if wayback:
-            self._add_finding('Historical URLs (Wayback)', VulnSeverity.INFO,
-                self.target_url, f'{len(wayback)} historical URLs discovered', wayback[0] if wayback else '')
-
-        dorks = data.get('dorks', [])
-        if dorks:
-            self._add_finding('Google Dork Templates', VulnSeverity.INFO,
-                self.target_url, f'{len(dorks)} Google dorks generated', dorks[0])
-
-        whois = data.get('whois', {})
-        if whois.get('emails'):
-            self._add_finding('WHOIS Email Disclosure', VulnSeverity.LOW,
-                self.target_url, f'Emails found: {", ".join(whois["emails"][:3])}', str(whois['emails']))
+        # Open cloud buckets ARE real findings: the bucket existing
+        # publicly is the actual exposure.
+        for b in data.get('buckets', []) or []:
+            self._add_finding(
+                b['type'],
+                VulnSeverity.HIGH if b.get('status') == 200 else VulnSeverity.MEDIUM,
+                b['url'],
+                f'Cloud bucket {b.get("bucket","?")}: {b.get("evidence","")}',
+                str(b),
+            )
 
         return data
 

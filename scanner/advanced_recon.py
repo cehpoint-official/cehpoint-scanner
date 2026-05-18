@@ -123,10 +123,54 @@ class AdvancedRecon:
                 if m2: result['creation'] = m2.group(1).strip()
                 m3 = _re2.search(r'(?i)Registry Expiry Date:\s*(.+?)<', r2.text)
                 if m3: result['expiry'] = m3.group(1).strip()
-                emails2 = _re2.findall(r'[\w.+-]+@[\w-]+\.[\w.-]+', r2.text)
-                result['emails'] = list(set(result['emails'] + emails2))[:5]
+                # Strict email regex: TLD must be 2+ alphabetic characters.
+                # The old regex `[\w-]+\.[\w.-]+` matched package version
+                # strings like `altcha@2.2.4` as if they were email addresses.
+                raw_emails = _re2.findall(
+                    r'\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,24}\b',
+                    r2.text,
+                )
+                result['emails'] = list(set((result.get('emails') or []) + raw_emails))
         except:
             pass
+
+        # Always sanitise emails before returning — covers both the RDAP
+        # path (which raw-appends from vCard) and the whois.com path.
+        result['emails'] = self._filter_registrar_emails(result.get('emails') or [])[:5]
+
+    # Registrar / registry / privacy-service boilerplate addresses. These
+    # belong to the *registrar*, not the customer, so reporting them as
+    # "the target's emails" was always wrong.
+    _REGISTRAR_EMAIL_PATTERNS = (
+        'abuse@godaddy.com', 'reg_admin@godaddy.com',
+        'abuse@namecheap.com', 'support@namecheap.com',
+        'abuse@enom.com', 'abuse@networksolutions.com',
+        'abuse@registrar-servers.com', 'abuse@publicdomainregistry.com',
+        'support@dynadot.com', 'abuse@dynadot.com',
+        'compliance@cloudflare.com', 'registrar-abuse@cloudflare.com',
+        'abuse-contact@', 'abusecomplaints@',
+        'whoisprivacy@', 'privacy@whoisguard.com',
+        'whois-protect@', 'protect@whoisprotect.org',
+        'dns-admin@google.com', 'abuse@amazon.com',
+    )
+
+    @classmethod
+    def _filter_registrar_emails(cls, emails):
+        cleaned = []
+        for e in emails:
+            el = e.lower()
+            if any(p in el for p in cls._REGISTRAR_EMAIL_PATTERNS):
+                continue
+            # Defensive: domain part must look like a real TLD-bearing host
+            try:
+                _, domain = el.split('@', 1)
+            except ValueError:
+                continue
+            tld = domain.rsplit('.', 1)[-1]
+            if not tld.isalpha() or len(tld) < 2:
+                continue
+            cleaned.append(e)
+        return cleaned
 
     def asn_discovery(self) -> dict:
         result = {'asn': '', 'org': '', 'country': ''}
