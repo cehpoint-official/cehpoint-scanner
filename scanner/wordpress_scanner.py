@@ -14,6 +14,7 @@ import re
 from urllib.parse import urljoin, urlparse
 
 import requests
+from scanner.infrastructure import build_hardened_session
 
 
 class WordPressScanner:
@@ -42,11 +43,7 @@ class WordPressScanner:
         parsed = urlparse(self.target_url)
         self.base = f'{parsed.scheme}://{parsed.netloc}'
         self.timeout = timeout
-        self.session = requests.Session()
-        self.session.verify = False
-        self.session.headers.update({
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-        })
+        self.session = build_hardened_session(timeout=timeout)
         self.is_wordpress: bool = False
         self.findings: list[dict] = []
 
@@ -337,6 +334,7 @@ class WordPressScanner:
             found.append({'slug': slug, 'version': version})
         if not found:
             return
+        _theme_list = ", ".join(f"{t['slug']}@{t['version']}" for t in found[:10])
         self.findings.append({
             'type': 'WordPress Theme Enumeration',
             'severity': 'Info',
@@ -344,7 +342,7 @@ class WordPressScanner:
             'description': (
                 f'Identified {len(found)} installed themes via '
                 f'`/wp-content/themes/<slug>/style.css`. '
-                f'Detected: {", ".join(f"{t['slug']}@{t['version']}" for t in found[:10])}'
+                f'Detected: {_theme_list}'
             ),
             'evidence': f'{len(found)} style.css files reachable',
             'remediation': [

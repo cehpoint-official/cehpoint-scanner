@@ -28,6 +28,7 @@ from urllib.parse import urljoin, urlparse
 import requests
 
 from core.ai_engine import SuperpowerAI
+from scanner.infrastructure import build_hardened_session
 
 
 # Test cases that the AI is *not* allowed to propose because they could
@@ -59,12 +60,7 @@ class AIBusinessLogicScanner:
 
     @staticmethod
     def _default_session() -> requests.Session:
-        s = requests.Session()
-        s.verify = False
-        s.headers.update({
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-        })
-        return s
+        return build_hardened_session(timeout=SAFE_PROBE_TIMEOUT)
 
     # ------------------------------------------------------------------
     # AI plan generation

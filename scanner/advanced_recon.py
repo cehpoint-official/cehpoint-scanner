@@ -3,6 +3,7 @@ from urllib.parse import urlparse
 from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError as _CustTimeErr
 from utils.helpers import safe_tpe
 from typing import Optional
+from scanner.infrastructure import build_hardened_session
 
 
 class AdvancedRecon:
@@ -10,10 +11,7 @@ class AdvancedRecon:
         self.parsed = urlparse(target_url)
         self.domain = self.parsed.netloc
         self.timeout = timeout
-        self.session = requests.Session()
-        self.session.headers.update({
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-        })
+        self.session = build_hardened_session(timeout=timeout)
 
     def certificate_transparency(self) -> list:
         try:
