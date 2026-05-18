@@ -176,10 +176,11 @@ if __name__ == '__main__':
         import io
         sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
         main()
+        os._exit(0)
     except KeyboardInterrupt:
         if RICH_AVAIL: console.print(f'\n[yellow]Scan interrupted by user.[/]')
         else: print('\nInterrupted')
-        sys.exit(0)
+        os._exit(0)
     except Exception as e:
         if RICH_AVAIL:
             console.print(f'\n[red]Fatal Error: {e}[/]')
@@ -188,4 +189,4 @@ if __name__ == '__main__':
         else:
             print(f'Error: {e}')
             import traceback; traceback.print_exc()
-        sys.exit(1)
+        os._exit(1)

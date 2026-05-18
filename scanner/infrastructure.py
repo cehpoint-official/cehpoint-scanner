@@ -4,31 +4,89 @@ from urllib.parse import urlparse
 import requests
 from requests.adapters import HTTPAdapter, Retry
 
-USER_AGENTS = [
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.6367.207 Safari/537.36",
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15",
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:127.0) Gecko/20100101 Firefox/127.0",
-    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36 Edg/125.0.0.0",
-    "Mozilla/5.0 (X11; Linux x86_64; rv:127.0) Gecko/20100101 Firefox/127.0",
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_4) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.6367.208 Safari/537.36",
-    "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1",
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.6367.201 Safari/537.36 OPR/110.0.0.0",
-    "Mozilla/5.0 (Android 14; Mobile; LG-M255) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36",
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36 Vivaldi/6.7",
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.6367.243 Safari/537.36",
-    "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:127.0) Gecko/20100101 Firefox/127.0",
-    "Mozilla/5.0 (iPad; CPU OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1",
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36 Brave/1.65",
-    "Mozilla/5.0 (Linux; Android 14; Pixel 8 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36",
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36",
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:126.0) Gecko/20100101 Firefox/126.0",
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.3 Safari/605.1.15",
-    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.6367.118 Safari/537.36",
+# ---------------------------------------------------------------------------
+# Browser UA profiles — each entry pairs a UA with the correlated secondary
+# headers that the real browser sends. Sending Chrome 125 with Accept: */*
+# is a trivial bot fingerprint; sending the full profile is not.
+# Firefox and Safari do NOT send Sec-CH-UA (intentional).
+# ---------------------------------------------------------------------------
+UA_PROFILES = [
+    # Chrome 125 / Windows
+    {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
+        'Accept-Language': 'en-US,en;q=0.9',
+        'Sec-CH-UA': '"Chromium";v="125", "Google Chrome";v="125", "Not-A.Brand";v="99"',
+        'Sec-CH-UA-Mobile': '?0',
+        'Sec-CH-UA-Platform': '"Windows"',
+        'Sec-Fetch-Dest': 'document',
+        'Sec-Fetch-Mode': 'navigate',
+        'Sec-Fetch-Site': 'none',
+    },
+    # Chrome 124 / macOS
+    {
+        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.6367.208 Safari/537.36',
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
+        'Accept-Language': 'en-US,en;q=0.9',
+        'Sec-CH-UA': '"Chromium";v="124", "Google Chrome";v="124", "Not-A.Brand";v="99"',
+        'Sec-CH-UA-Mobile': '?0',
+        'Sec-CH-UA-Platform': '"macOS"',
+        'Sec-Fetch-Dest': 'document',
+        'Sec-Fetch-Mode': 'navigate',
+        'Sec-Fetch-Site': 'none',
+    },
+    # Firefox 127 / Windows — no Sec-CH-UA
+    {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:127.0) Gecko/20100101 Firefox/127.0',
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+        'Accept-Language': 'en-US,en;q=0.5',
+    },
+    # Firefox 127 / Linux — no Sec-CH-UA
+    {
+        'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64; rv:127.0) Gecko/20100101 Firefox/127.0',
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+        'Accept-Language': 'en-US,en;q=0.5',
+    },
+    # Safari 17.5 / macOS — no Sec-CH-UA
+    {
+        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15',
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'en-US,en;q=0.9',
+    },
+    # Edge 125 / Windows
+    {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36 Edg/125.0.0.0',
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
+        'Accept-Language': 'en-US,en;q=0.9',
+        'Sec-CH-UA': '"Microsoft Edge";v="125", "Chromium";v="125", "Not-A.Brand";v="99"',
+        'Sec-CH-UA-Mobile': '?0',
+        'Sec-CH-UA-Platform': '"Windows"',
+        'Sec-Fetch-Dest': 'document',
+        'Sec-Fetch-Mode': 'navigate',
+        'Sec-Fetch-Site': 'none',
+    },
+    # Chrome 125 / Android Mobile
+    {
+        'User-Agent': 'Mozilla/5.0 (Linux; Android 14; Pixel 8 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36',
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
+        'Accept-Language': 'en-US,en;q=0.9',
+        'Sec-CH-UA': '"Chromium";v="125", "Google Chrome";v="125", "Not-A.Brand";v="99"',
+        'Sec-CH-UA-Mobile': '?1',
+        'Sec-CH-UA-Platform': '"Android"',
+        'Sec-Fetch-Dest': 'document',
+        'Sec-Fetch-Mode': 'navigate',
+        'Sec-Fetch-Site': 'none',
+    },
+    # Safari / iOS — no Sec-CH-UA
+    {
+        'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'en-US,en;q=0.9',
+    },
 ]
+
+# Keep a flat UA list for code that only needs a string (InfrastructureManager._current_ua)
+USER_AGENTS = [p['User-Agent'] for p in UA_PROFILES]
 
 FORWARDED_IPS = [
     "10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.4", "10.0.0.5",
@@ -321,15 +379,16 @@ class InfrastructureManager:
 # randomised UA, and proper TLS settings in a single line of code.
 
 def build_hardened_session(timeout: int = 15, max_retries: int = 3) -> requests.Session:
-    """Create a requests.Session pre-configured with retry logic,
-    randomised User-Agent, and TLS verification disabled.
+    """Create a requests.Session pre-configured with retry/backoff, a randomly
+    selected full browser UA profile (UA + correlated secondary headers), and
+    TLS verification disabled.
 
     Drop-in replacement for ``requests.Session()`` in any scanner module.
     """
     session = requests.Session()
     retry_strategy = Retry(
         total=max_retries,
-        backoff_factor=1,          # 1s → 2s → 4s exponential backoff
+        backoff_factor=1,
         status_forcelist=[429, 500, 502, 503, 504],
         allowed_methods=["HEAD", "GET", "POST", "PUT", "DELETE", "OPTIONS"],
         raise_on_status=False,
@@ -337,13 +396,66 @@ def build_hardened_session(timeout: int = 15, max_retries: int = 3) -> requests.
     adapter = HTTPAdapter(max_retries=retry_strategy)
     session.mount("http://", adapter)
     session.mount("https://", adapter)
-    session.headers.update({
-        'User-Agent': random.choice(USER_AGENTS),
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'Accept-Language': 'en-US,en;q=0.9',
-    })
+    # Pick a full browser profile so UA and secondary headers are consistent
+    profile = random.choice(UA_PROFILES)
+    session.headers.update(profile)
     session.verify = False
     return session
+
+
+def capture_evidence(session: requests.Session, method: str, url: str, **kwargs) -> dict:
+    """Execute one HTTP request and return a structured evidence dict.
+
+    The returned dict has two keys: ``evidence`` (a concise string suitable
+    for finding reports) and ``http`` (full request/response detail for
+    verbose output or PDF appendices). The raw ``requests.Response`` is
+    available as ``http['response_obj']`` for callers that need it.
+
+    Usage::
+
+        result = capture_evidence(self.session, 'GET', test_url, verify=False, timeout=10)
+        resp = result['http']['response_obj']
+        if resp.status_code == 200 and payload in resp.text:
+            finding['evidence'] = result['evidence']
+            finding['http_evidence'] = result['http']
+    """
+    kwargs.setdefault('verify', False)
+    try:
+        resp = session.request(method, url, **kwargs)
+    except requests.RequestException as exc:
+        return {
+            'evidence': f'{method} {url} → connection error: {exc}',
+            'http': {'method': method, 'url': url, 'error': str(exc), 'response_obj': None},
+        }
+
+    req_headers = dict(resp.request.headers) if resp.request else {}
+    req_body = None
+    if resp.request and resp.request.body:
+        body = resp.request.body
+        req_body = body.decode('utf-8', errors='replace') if isinstance(body, bytes) else str(body)
+        if len(req_body) > 500:
+            req_body = req_body[:500] + '… [truncated]'
+
+    resp_snippet = resp.text[:800] if resp.text else ''
+
+    evidence_line = (
+        f'{method} {url} → HTTP {resp.status_code} '
+        f'({len(resp.content)} bytes, Content-Type: {resp.headers.get("Content-Type", "unknown")})'
+    )
+
+    return {
+        'evidence': evidence_line,
+        'http': {
+            'method': method,
+            'url': url,
+            'request_headers': req_headers,
+            'request_body': req_body,
+            'status_code': resp.status_code,
+            'response_headers': dict(resp.headers),
+            'response_snippet': resp_snippet,
+            'response_obj': resp,
+        },
+    }
 
 
 # ---------------------------------------------------------------------------
