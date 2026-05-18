@@ -398,6 +398,7 @@
     <a href="#architecture">Architecture</a>
     <a href="#setup">Setup &amp; Installation</a>
     <a href="#usage">Usage Guide</a>
+    <a href="#desktop-gui">Desktop App (GUI)</a>
 
     <div class="section-label">Technical Reference</div>
     <a href="#modules">Module Reference</a>
@@ -781,6 +782,64 @@ python main.py https://example.com --auth-header "Authorization: Bearer xyz123"<
 [M]  List Methodologies
 [Q]  Quit</code></pre>
         <p>The <code>--authorized</code> flag is baked into every option so non-interactive use does not stall on the legal-notice prompt.</p>
+      </div>
+    </section>
+
+    <!-- ============================== DESKTOP GUI ============================== -->
+    <section id="desktop-gui" class="section">
+      <h2>Desktop App (GUI) <span class="tag badge-good">NEW v5.3.1</span></h2>
+
+      <p>The Cehpoint Scanner ships with a premium dark-cyber PySide6 desktop client that wraps the entire CLI engine in a 7-tab workspace. It is the same orchestrator under the hood &mdash; no functionality has been removed for the GUI &mdash; just rendered through a UI that does not require a terminal.</p>
+
+      <div class="card">
+        <div class="card-title">&#128187; Running from source</div>
+        <pre><code># Install GUI dependencies (one-time)
+pip install -r requirements.txt
+pip install PySide6
+
+# Launch the desktop app
+python gui.py</code></pre>
+        <p>On Windows you can also double-click <code>run_gui.bat</code> instead of using the terminal.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128230; Building the standalone Windows EXE</div>
+        <p>A single-file <code>.exe</code> bundle is produced with PyInstaller. The supplied spec file already lists every dynamic scanner import, hidden module, and runtime data file:</p>
+        <pre><code># From the repo root, with PyInstaller available
+python -m PyInstaller --noconfirm CehpointScanner.spec
+
+# Output
+# dist/CehpointScanner.exe   (~120 MB self-contained Windows executable)</code></pre>
+        <p>The resulting EXE has no Python dependency on the target machine &mdash; just copy it and run it. Reports, the <code>.env</code> file, and the scan history database are written to <code>%USERPROFILE%\Documents\CehpointScanner\</code> (configurable in the Settings tab).</p>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128270; What the desktop app does</div>
+        <ul>
+          <li><strong>Dashboard</strong> &mdash; pick a scan profile (Full Web Audit / Quick Web Scan / Source Code Audit / Deep Penetration Test), enter a URL <em>or</em> a source folder (the Browse button only appears when SAST is selected), supply optional form-login credentials, cookie, custom rate limit, and engage.</li>
+          <li><strong>Pre-flight Health</strong> &mdash; live status of Python, third-party modules, Playwright Chromium, OpenRouter AI link, and outbound network. Includes a one-click <em>Install Playwright Browser</em> button.</li>
+          <li><strong>Live Scan</strong> &mdash; phase-by-phase progress, real-time findings counter, elapsed timer, full audit log, and a Stop Scan button.</li>
+          <li><strong>Vulnerability Analyzer</strong> &mdash; severity-colour-coded findings table with text + severity filters. Selecting a row shows evidence, AI-generated example payloads (on demand), remediation, and per-finding compliance mapping.</li>
+          <li><strong>AI Security Chat</strong> &mdash; ask the OpenRouter-backed copilot follow-up questions about payloads, fixes, or compliance.</li>
+          <li><strong>Reports Explorer</strong> &mdash; browse every generated artefact (HTML / JSON / JSONL / SARIF / CSV / DOCX / PDF) with size + timestamp, open with the system viewer, or reveal in Explorer.</li>
+          <li><strong>Settings</strong> &mdash; save / clear OpenRouter API key (written to your local <code>.env</code>), view user-data + reports folders, open them in Explorer, see the build version.</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128737; Authorisation gate</div>
+        <p>The dashboard contains an explicit <em>"I have written authorization to audit this target"</em> checkbox that is <strong>off by default</strong>. The Engage button refuses to launch until it is ticked &mdash; the GUI cannot bypass the legal control that the CLI enforces via <code>--authorized</code>.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128268; Frozen-EXE safety</div>
+        <p>The desktop app is engineered to behave correctly when packaged as a single-file PyInstaller EXE:</p>
+        <ul>
+          <li>All file writes target a deterministic, writable user-data directory under <code>%USERPROFILE%\Documents\CehpointScanner\</code>. If that path is unavailable, the app falls back through <code>%USERPROFILE%\CehpointScanner\</code>, then <code>%TEMP%\CehpointScanner\</code>, so first launch never crashes on a redirected Documents folder.</li>
+          <li>Stream redirection happens <em>inside</em> the worker thread and is restored in a <code>finally</code> block &mdash; the main GUI thread's stdout / stderr are never hijacked.</li>
+          <li>Cross-thread UI updates go through a <code>QObject</code>-backed main-thread invoker so plain <code>threading.Thread</code> workers can post results back to widgets without tripping Qt's "Timers can only be used with threads started with QThread" warning.</li>
+          <li>The PyInstaller spec collects every <code>cli</code>, <code>core</code>, <code>scanner</code>, <code>reporter</code> and <code>utils</code> submodule so dynamically-imported scanner classes are bundled into the EXE.</li>
+        </ul>
       </div>
     </section>
 
