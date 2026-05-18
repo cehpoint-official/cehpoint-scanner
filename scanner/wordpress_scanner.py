@@ -337,6 +337,7 @@ class WordPressScanner:
             found.append({'slug': slug, 'version': version})
         if not found:
             return
+        _theme_list = ", ".join(f"{t['slug']}@{t['version']}" for t in found[:10])
         self.findings.append({
             'type': 'WordPress Theme Enumeration',
             'severity': 'Info',
@@ -344,7 +345,7 @@ class WordPressScanner:
             'description': (
                 f'Identified {len(found)} installed themes via '
                 f'`/wp-content/themes/<slug>/style.css`. '
-                f'Detected: {", ".join(f"{t['slug']}@{t['version']}" for t in found[:10])}'
+                f'Detected: {_theme_list}'
             ),
             'evidence': f'{len(found)} style.css files reachable',
             'remediation': [
