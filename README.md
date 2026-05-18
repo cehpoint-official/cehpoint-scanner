@@ -53,6 +53,54 @@ The first run will:
 
 ---
 
+## Desktop App (GUI)
+
+The scanner also ships as a **premium dark-cyber PySide6 desktop client** that wraps the same orchestrator in a 7-tab workspace — no terminal required.
+
+```bash
+# From source
+pip install -r requirements.txt
+pip install PySide6
+python gui.py
+
+# Or, on Windows, just double-click run_gui.bat
+```
+
+### Tabs
+
+| Tab | What it does |
+|-----|--------------|
+| **Dashboard** | Pick a scan profile (Full Web / Quick / SAST / Deep), enter a URL **or** a source folder, supply optional credentials + rate limit, engage the scan. The Browse button only appears when the SAST profile is selected so there is no ambiguity about what to upload. |
+| **Pre-flight Health** | Live status for Python, third-party imports, Playwright Chromium, OpenRouter AI channel and outbound network. Includes a one-click *Install Playwright Browser* action. |
+| **Live Scan** | Phase-by-phase status, real-time findings counter, elapsed timer, full audit log, and a working Stop button. |
+| **Vulnerability Analyzer** | Severity-coloured findings table with text + severity filters. Selecting a row shows evidence, AI-generated example payloads (on demand), remediation, and per-finding compliance mapping. |
+| **AI Security Chat** | Ask the OpenRouter copilot follow-up questions about payloads, fixes or compliance. |
+| **Reports Explorer** | Browse every generated artefact (HTML / JSON / JSONL / SARIF / CSV / DOCX / PDF) with size + timestamp. Open with the system viewer or reveal in Explorer. |
+| **Settings** | Save / clear OpenRouter API key (written locally to your `.env`), view user-data and reports folders, see the build version. |
+
+### Build the standalone Windows EXE
+
+A single-file `.exe` build is produced with PyInstaller — the supplied spec already lists every dynamic scanner import, hidden module, and runtime data file:
+
+```powershell
+python -m PyInstaller --noconfirm CehpointScanner.spec
+# Output: dist\CehpointScanner.exe   (~120 MB self-contained)
+```
+
+The resulting EXE has no Python dependency on the target machine. Reports, the `.env` file, and the scan history database are written to `%USERPROFILE%\Documents\CehpointScanner\` (configurable in the Settings tab).
+
+### Frozen-EXE engineering
+
+The GUI is engineered to behave correctly when packaged as a single-file PyInstaller EXE:
+
+- All file writes target a deterministic user-data directory under `%USERPROFILE%\Documents\CehpointScanner\` with a cascading fallback to `%USERPROFILE%\CehpointScanner\` then `%TEMP%\CehpointScanner\`, so first launch never crashes on a redirected or read-only Documents folder.
+- Stream redirection happens **inside** the worker thread and is restored in a `finally` block — the main GUI thread's `stdout`/`stderr` are never hijacked.
+- Cross-thread UI updates go through a `QObject`-backed main-thread invoker so plain `threading.Thread` workers can post results back to widgets without tripping Qt's "Timers can only be used with threads started with QThread" warning.
+- The PyInstaller spec calls `collect_submodules('cli')`, `collect_submodules('core')`, `collect_submodules('scanner')`, `collect_submodules('reporter')` and `collect_submodules('utils')` so dynamically-imported scanner classes are bundled into the EXE.
+- The dashboard contains an explicit *"I have written authorization to audit this target"* checkbox that is off by default — the GUI cannot bypass the legal control that the CLI enforces via `--authorized`.
+
+---
+
 ## Twelve-phase pipeline
 
 Each phase below corresponds to actual code in `scanner/orchestrator.py`. Parallel phases run concurrently; serial phases gate on prior phases.
