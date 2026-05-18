@@ -129,7 +129,8 @@ def ensure_dependencies(quiet=True):
         except:
             pass
 
-    _upgrade_packages(pkgs, quiet)
+    # Skip slow network pip upgrade check on every run to ensure rapid startup
+    # _upgrade_packages(pkgs, quiet)
 
     return True
 

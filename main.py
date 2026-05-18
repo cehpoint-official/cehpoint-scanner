@@ -91,11 +91,10 @@ def main():
             print(f'SBOM generated: {sbom_path}')
         return
 
-    if args.interactive or not (args.url or args.source):
-        if RICH_AVAIL:
-            interactive_menu(proxy=args.proxy)
-        else:
-            print('Interactive mode requires rich library.')
+    show_banner()
+
+    prompt_ready = not (args.list_models or args.list_methodologies)
+    if not setup_environment(prompt_ready=prompt_ready):
         return
 
     if args.list_methodologies:
@@ -112,9 +111,24 @@ def main():
                 print(f'{name}: {desc}')
         return
 
-    show_banner()
+    if args.list_models:
+        models = SuperpowerAI().models
+        if RICH_AVAIL:
+            t = Table(title='Available AI Models (via OpenRouter)', box=box.ROUNDED)
+            t.add_column('Model', style='green')
+            for m in models:
+                t.add_row(m)
+            console.print(t)
+        else:
+            for m in models:
+                print(m)
+        return
 
-    if not setup_environment():
+    if args.interactive or not (args.url or args.source):
+        if RICH_AVAIL:
+            interactive_menu(proxy=args.proxy)
+        else:
+            print('Interactive mode requires rich library.')
         return
 
     if not args.authorized:
@@ -128,19 +142,6 @@ def main():
             print('Authorization not confirmed. Exiting.')
             sys.exit(1)
         print()
-
-    if args.list_models:
-        models = SuperpowerAI().models
-        if RICH_AVAIL:
-            t = Table(title='Available AI Models (via OpenRouter)', box=box.ROUNDED)
-            t.add_column('Model', style='green')
-            for m in models:
-                t.add_row(m)
-            console.print(t)
-        else:
-            for m in models:
-                print(f'  - {m}')
-        return
 
     out = args.output or os.path.join(os.getcwd(), 'reports')
 

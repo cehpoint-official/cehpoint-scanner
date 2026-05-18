@@ -108,7 +108,7 @@ def render_health(report: dict) -> None:
                         border_style='bright_cyan'))
 
 
-def setup_environment():
+def setup_environment(prompt_ready: bool = True):
     if not RICH_AVAIL:
         return True
 
@@ -162,6 +162,10 @@ def setup_environment():
     except Exception as e:
         if RICH_AVAIL:
             console.print(f'[yellow]Health check skipped: {e}[/]')
+
+    if not prompt_ready:
+        console.print()
+        return True
 
     from rich.prompt import Confirm
     ready = Confirm.ask('[bold bright_cyan]Ready to start scanning?[/]', default=True)

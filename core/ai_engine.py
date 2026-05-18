@@ -5,6 +5,11 @@ from urllib.parse import urlparse
 
 class SuperpowerAI:
     def __init__(self, api_key: Optional[str] = None):
+        try:
+            from dotenv import load_dotenv
+            load_dotenv()
+        except ImportError:
+            pass
         self.api_key = api_key or os.getenv('OPENROUTER_API_KEY', '')
         self.base_url = 'https://openrouter.ai/api/v1'
         self.models = self._discover_models()
@@ -22,11 +27,7 @@ class SuperpowerAI:
 
     def _discover_models(self):
         return [
-            'anthropic/claude-haiku-4.5',
-            'deepseek/deepseek-chat',
-            'meta-llama/llama-3.3-70b-instruct:free',
             'openrouter/auto:free',
-            'openrouter/free',
         ]
 
     def is_available(self):
@@ -75,7 +76,7 @@ Respond with valid JSON ONLY, no markdown."""
 
     def _query_llm(self, prompt: str) -> dict:
         data = {
-            'model': 'anthropic/claude-haiku-4.5',
+            'model': 'openrouter/auto:free',
             'messages': [
                 {'role': 'system', 'content': 'You are an expert penetration tester. Respond with valid JSON only.'},
                 {'role': 'user', 'content': prompt}
