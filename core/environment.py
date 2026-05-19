@@ -1,5 +1,10 @@
 import os, sys
 import socket
+try:
+    from dotenv import load_dotenv
+    load_dotenv(override=True)
+except ImportError:
+    pass
 
 from cli import RICH_AVAIL, console, Table, Progress, SpinnerColumn, TextColumn
 from core.dependency_manager import ensure_dependencies, ensure_playwright
@@ -108,7 +113,77 @@ def render_health(report: dict) -> None:
                         border_style='bright_cyan'))
 
 
-def setup_environment():
+
+def verify_ai_connection(api_key: str | None = None, model: str | None = None) -> tuple[bool, str]:
+    """Make a small, real chat-completion request to confirm the configured
+    OpenRouter key actually works. We try several free models in order so
+    that a single rate-limited upstream provider does not cause a false
+    "AI offline" verdict. Also queries /models first so a clearly-invalid
+    key is reported as "invalid key" rather than as a rate-limit.
+
+    Returns (ok, detail). Detail is either the responding model's one-line
+    reply (proof of life) or a labelled error string."""
+    key = (api_key if api_key is not None else os.getenv('OPENROUTER_API_KEY', '')) or ''
+    if not key or key == 'your_api_key_here':
+        return False, 'No API key set'
+
+    import requests as _req
+    headers = {
+        'Authorization': f'Bearer {key}',
+        'HTTP-Referer': 'https://github.com/cehpoint-official/cehpoint-scanner',
+        'X-Title': 'Cehpoint Enterprise Security Scanner',
+    }
+
+    # Quick auth probe — distinguishes "bad key" from "rate-limited model"
+    try:
+        models_resp = _req.get('https://openrouter.ai/api/v1/models', headers=headers, timeout=10)
+        if models_resp.status_code == 401:
+            return False, 'OpenRouter rejected the key (HTTP 401 — invalid or revoked)'
+        if models_resp.status_code == 403:
+            return False, 'OpenRouter rejected the key (HTTP 403 — insufficient credit / restricted)'
+    except Exception as e:
+        return False, f'AI probe failed at /models: {str(e)[:140]}'
+
+    # Chat probe — try several free models so a single rate-limited upstream
+    # doesn't kill the verdict. First match wins.
+    candidates = [model] if model else [
+        'openrouter/auto:free',
+        'meta-llama/llama-3.3-70b-instruct:free',
+        'google/gemini-2.0-flash-exp:free',
+        'mistralai/mistral-7b-instruct:free',
+        'z-ai/glm-4.5-air:free',
+    ]
+    last_err = 'unknown'
+    for m in [c for c in candidates if c]:
+        try:
+            resp = _req.post(
+                'https://openrouter.ai/api/v1/chat/completions',
+                headers=headers,
+                json={
+                    'model': m,
+                    'messages': [{'role': 'user', 'content': 'Reply with exactly OK'}],
+                    'max_tokens': 5,
+                    'temperature': 0,
+                },
+                timeout=20,
+            )
+            if resp.status_code == 200:
+                body = resp.json()
+                msg = (body.get('choices', [{}])[0]
+                            .get('message', {}).get('content', '') or '').strip()
+                return True, f'{m} -> {msg or "(empty)"}'
+            if resp.status_code in (401, 403):
+                return False, f'OpenRouter rejected key ({resp.status_code}): {resp.text[:120]}'
+            # 429 / 500-ish → try next model
+            last_err = f'HTTP {resp.status_code} on {m}: {resp.text[:120]}'
+        except Exception as e:
+            last_err = f'exception on {m}: {str(e)[:140]}'
+            continue
+
+    return False, last_err
+
+
+def setup_environment(prompt_ready: bool = True):
     if not RICH_AVAIL:
         return True
 
@@ -120,7 +195,7 @@ def setup_environment():
     console.print('[green]  ✓ Dependencies verified[/]')
 
     from dotenv import load_dotenv, set_key
-    load_dotenv()
+    load_dotenv(override=True)
 
     env_path = '.env'
     if not os.path.exists(env_path):
@@ -133,9 +208,14 @@ def setup_environment():
     api_key = os.getenv('OPENROUTER_API_KEY', '')
     if not api_key or api_key == 'your_api_key_here':
         from rich.prompt import Prompt
+        console.print()
+        console.print('[bold bright_cyan]── AI Copilot Setup ─────────────────────────────────────[/]')
+        console.print('[dim]An OpenRouter API key unlocks: business-logic test generation, '
+                      'false-positive triage, attack-chain synthesis, payload synthesis, '
+                      'and remediation summarisation.[/]')
+        console.print('[dim]Free tier is sufficient. Get one at: https://openrouter.ai/keys[/]')
         ans = Prompt.ask(
-            '[bold yellow]OpenRouter API key[/] (optional, press Enter to skip)\n'
-            '[dim]Get one free at https://openrouter.ai/keys — enables AI analysis[/]',
+            '[bold yellow]OpenRouter API key[/] (press Enter to scan without AI)',
             default=''
         )
         if ans.strip():
@@ -143,6 +223,25 @@ def setup_environment():
             os.environ['OPENROUTER_API_KEY'] = ans.strip()
             api_key = ans.strip()
             console.print('[green]  ✓ API key saved to .env[/]')
+
+
+    # Live-verify the AI link if a key is present so the user finds out NOW
+    # (before any scan starts) whether the key is wrong, expired, or rate-
+    # limited. Done in two attempts so a single network blip doesn't poison
+    # the experience.
+    if api_key:
+        with Progress(SpinnerColumn(spinner_name='dots12', style='bright_cyan'),
+                      TextColumn('[bold]{task.description}'),
+                      transient=True, console=console) as p:
+            p.add_task('[cyan]Verifying AI link (real chat-completion call)...', total=None)
+            ok, detail = verify_ai_connection(api_key)
+            if not ok:
+                ok, detail = verify_ai_connection(api_key)
+        if ok:
+            console.print(f'[green]  ✓ AI link verified[/] [dim]({detail[:80]})[/]')
+        else:
+            console.print(f'[yellow]  ! AI link unavailable:[/] [dim]{detail[:120]}[/]')
+            console.print('[dim]    Scan will proceed using the deterministic fallback engine.[/]')
 
     try:
         import playwright
@@ -162,6 +261,10 @@ def setup_environment():
     except Exception as e:
         if RICH_AVAIL:
             console.print(f'[yellow]Health check skipped: {e}[/]')
+
+    if not prompt_ready:
+        console.print()
+        return True
 
     from rich.prompt import Confirm
     ready = Confirm.ask('[bold bright_cyan]Ready to start scanning?[/]', default=True)

@@ -1344,13 +1344,47 @@ class InjectionEngine:
         findings.append(kwargs)
 
     def _check_nosql_cassandra_injection(self, url, params):
+        """
+        Check for NoSQL Injection against Cassandra CQL backends.
+
+        False-positive reduction (fixes the 1-byte jitter issue):
+          - Takes a 3-request noise baseline (median length) without any payload.
+            Only responses outside the observed baseline range are considered anomalous.
+          - Requires BOTH a significant length differential (>200 bytes absolute OR >5% relative)
+            AND a CQL-specific error string in the response body.
+          - Downgrades default severity to Medium / confidence low.
+            The verifier can promote to High/Critical if it can independently confirm.
+        """
+        # Cassandra/CQL error strings that legitimately indicate backend interaction
+        CASSANDRA_ERROR_STRINGS = [
+            'SyntaxException', 'InvalidRequestException', 'cassandra.cluster',
+            'ALLOW FILTERING', 'column family', 'keyspace', 'ColumnFamilyNotDefinedException',
+            'com.datastax', 'cassandra.ReadTimeout', 'cassandra.WriteTimeout',
+            'QueryExecutionException', 'NoHostAvailable',
+        ]
+        BYTE_THRESHOLD = 200        # absolute length difference
+        RELATIVE_THRESHOLD = 0.05  # 5% relative change
+
         findings = []
-        baseline = None
-        try:
-            base = url.split('?')[0] if '?' in url else url
-            baseline = self.session.get(base, timeout=self.timeout, verify=False)
-        except:
-            pass
+        base = url.split('?')[0] if '?' in url else url
+
+        # Build a noise baseline: 3 requests without any payload, take the median length
+        baseline_lengths = []
+        baseline_status = None
+        for _ in range(3):
+            try:
+                r = self.session.get(base, timeout=self.timeout, verify=False)
+                baseline_lengths.append(len(r.text))
+                baseline_status = r.status_code
+            except (Exception,):
+                pass
+        if not baseline_lengths:
+            return findings
+        baseline_lengths_sorted = sorted(baseline_lengths)
+        baseline_median = baseline_lengths_sorted[len(baseline_lengths_sorted) // 2]
+        # Allow ±10% noise tolerance around the observed baseline
+        noise_tolerance = max(50, int(baseline_median * 0.10))
+
         payloads = [
             "' OR '1'='1' ALLOW FILTERING",
             "admin' OR '1'='1'--",
@@ -1358,21 +1392,67 @@ class InjectionEngine:
         for param in params[:4]:
             for payload in payloads:
                 try:
-                    base = url.split('?')[0] if '?' in url else url
                     test_url = f"{base}?{param}={quote(payload)}"
                     resp = self.session.get(test_url, timeout=self.timeout, verify=False)
-                    if baseline and (len(resp.text) != len(baseline.text) or resp.status_code != baseline.status_code):
-                        self._add_finding(findings, type='NoSQL Injection (Cassandra CQL)', param=param, payload=payload,
-                            evidence=f'Response differed from baseline (status: {baseline.status_code} vs {resp.status_code}, length diff: {abs(len(resp.text)-len(baseline.text))})',
-                            url=test_url, confidence='high', severity='CRITICAL')
+
+                    length_diff = abs(len(resp.text) - baseline_median)
+                    relative_diff = length_diff / max(baseline_median, 1)
+                    status_changed = (resp.status_code != baseline_status)
+                    has_cassandra_error = any(s in resp.text for s in CASSANDRA_ERROR_STRINGS)
+
+                    # Require a meaningful differential PLUS a CQL error signature
+                    significant_diff = (
+                        length_diff > noise_tolerance and
+                        (length_diff > BYTE_THRESHOLD or relative_diff > RELATIVE_THRESHOLD)
+                    )
+                    if has_cassandra_error and (significant_diff or status_changed):
+                        self._add_finding(
+                            findings,
+                            type='NoSQL Injection (Cassandra CQL)',
+                            param=param,
+                            payload=payload,
+                            evidence=(
+                                f'CQL error string found in response AND response deviated from baseline '
+                                f'(status: {baseline_status} → {resp.status_code}, '
+                                f'length diff: {length_diff}B / {relative_diff:.1%})'
+                            ),
+                            url=test_url,
+                            confidence='medium',
+                            severity='MEDIUM',
+                        )
                         break
+                except (Exception,):
+                    continue
+
+            # POST variant — same guards apply
+            for payload in payloads:
+                try:
                     resp2 = self._test_via_post(url, param, payload)
-                    if resp2 and baseline and (len(resp2.text) != len(baseline.text) or resp2.status_code != baseline.status_code):
-                        self._add_finding(findings, type='NoSQL Injection (Cassandra CQL POST)', param=param, payload=payload,
-                            evidence='Response differed from baseline via POST',
-                            url=url, confidence='high', severity='CRITICAL')
+                    if resp2 is None:
+                        continue
+                    length_diff = abs(len(resp2.text) - baseline_median)
+                    relative_diff = length_diff / max(baseline_median, 1)
+                    has_cassandra_error = any(s in resp2.text for s in CASSANDRA_ERROR_STRINGS)
+                    significant_diff = (
+                        length_diff > noise_tolerance and
+                        (length_diff > BYTE_THRESHOLD or relative_diff > RELATIVE_THRESHOLD)
+                    )
+                    if has_cassandra_error and significant_diff:
+                        self._add_finding(
+                            findings,
+                            type='NoSQL Injection (Cassandra CQL POST)',
+                            param=param,
+                            payload=payload,
+                            evidence=(
+                                f'CQL error string found via POST AND significant response deviation '
+                                f'(length diff: {length_diff}B / {relative_diff:.1%})'
+                            ),
+                            url=url,
+                            confidence='medium',
+                            severity='MEDIUM',
+                        )
                         break
-                except:
+                except (Exception,):
                     continue
         return findings
 

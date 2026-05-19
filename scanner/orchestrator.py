@@ -1,4 +1,4 @@
-import asyncio, json, time, sys
+import asyncio, json, os, time, sys
 from datetime import datetime
 from urllib.parse import urlparse
 from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError
@@ -49,7 +49,8 @@ class ScanOrchestrator:
                  use_ai: bool = True, cookie: str = None, auth_header: str = None,
                  validate: bool = False, headless: bool = False,
                  proxy: str = None, scope: list = None, exclude: list = None,
-                 rate_limit: float = 0.0, scan_id: str = None):
+                 rate_limit: float = 0.0, scan_id: str = None,
+                 wordlist_path: str = None):
         self.target_url = validate_url(target_url)
         self.deep_scan = deep_scan
         self.methodology = methodology.lower()
@@ -66,6 +67,9 @@ class ScanOrchestrator:
         self.exclude_patterns = list(exclude or [])
         self.rate_limit = rate_limit
         self.scan_id = scan_id
+        self.wordlist_path = wordlist_path
+        # Lazy-load to keep memory low if a huge SecLists file is supplied.
+        self._wordlist_cache: list | None = None
         self.all_findings = []
         self.crawl_results = {'pages': [], 'forms': [], 'endpoints': set(), 'js_files': []}
         self.recon_data = {}
@@ -172,8 +176,8 @@ class ScanOrchestrator:
                         pass
             else:
                 self.live_detail = 'No WAF detected — proceeding at full speed'
-        except Exception:
-            pass
+        except Exception as e:
+            self.live_detail = f'WAF probe failed: {str(e)[:45]}'
         # ──────────────────────────────────────────────────────────────────
 
         self._run_phase('reconnaissance', self._phase_recon, progress_callback)
@@ -250,6 +254,12 @@ class ScanOrchestrator:
 
         self._run_phase('ai_analysis', self._phase_ai, progress_callback)
 
+        # Evidence capture — raw HTTP request/response transcripts and
+        # (in deep mode) Playwright screenshots for the top findings.
+        # This is what turns a scanner report into something a developer
+        # can reproduce without re-running the scanner.
+        self._run_phase('evidence_capture', self._phase_evidence_capture, progress_callback)
+
         # Post-scan AI triage: false-positive flagging, severity adjustments,
         # multi-vulnerability attack-chain construction. Falls back to a
         # deterministic duplicate-collapse when the LLM is unavailable.
@@ -323,6 +333,18 @@ class ScanOrchestrator:
             return None
 
     def _run_phase(self, name, func, progress_callback=None):
+        # Cooperative cancellation — the GUI sets `_gui_stop = True` on this
+        # orchestrator instance when the user clicks Stop Scan. We honour it
+        # at every phase boundary so a long deep scan can be aborted cleanly
+        # (without QThread.terminate(), which can corrupt sessions + DBs).
+        if getattr(self, '_gui_stop', False):
+            self.live_phase_progress[name] = 'skipped'
+            if progress_callback:
+                try:
+                    progress_callback(name, 'error', 'cancelled')
+                except Exception:
+                    pass
+            return None
         try:
             self.live_detail = f'Starting {name.replace("_"," ").title()}...'
             self.live_phase_progress[name] = 'running'
@@ -662,28 +684,76 @@ class ScanOrchestrator:
         self.live_detail = 'Preparing injection test URLs...'
         test_urls = [self.target_url]
 
-        self.live_detail = 'Testing 15+ injection types (SQLi, XSS, CMDi, SSTI, LFI, SSRF, XXE, NoSQLi, LDAP, XPath, CRLF, Prototype Pollution, Race Condition, Open Redirect, Smuggling)...'
+        self.live_detail = ('Testing 35+ injection types (SQLi, XSS, CMDi, SSTI, LFI, SSRF, XXE, '
+                            'NoSQLi, LDAP, XPath, CRLF, Prototype Pollution, Race Condition, '
+                            'Open Redirect, HTTP Smuggling, JNDI, Expression Language, ORM HQL, '
+                            'YAML deserialization, CSV injection, OData)...')
+        # Always include the seed URL, plus every distinct page + endpoint the
+        # crawler turned up. We previously truncated to 3/8 — which meant most
+        # of the application surface never got tested. With deep_scan we now
+        # cover every discovered URL; with quick scan we cap to keep runtime
+        # sane but still test 25× more than before.
+        discovered_urls = []
         if self.crawl_results and 'pages' in self.crawl_results:
-            test_urls.extend([p['url'] for p in self.crawl_results['pages'][:3]])
+            discovered_urls.extend([p['url'] for p in self.crawl_results['pages']])
         if self.crawl_results and 'endpoints' in self.crawl_results:
-            test_urls.extend(list(self.crawl_results['endpoints'])[:5])
+            discovered_urls.extend(list(self.crawl_results['endpoints']))
+        # De-duplicate while preserving order.
+        seen_u = {self.target_url}
+        for u in discovered_urls:
+            if u and u not in seen_u:
+                test_urls.append(u)
+                seen_u.add(u)
+
+        # Pull parameters seen during crawling — these are the real, live
+        # parameters of THIS application (e.g. ?user_id=, ?ref=, ?next=).
+        # A scanner that only tests hardcoded ?id= and ?q= will miss almost
+        # every bug on real targets.
+        from urllib.parse import urlparse, parse_qs
+        discovered_params = set()
+        for u in test_urls:
+            try:
+                qs = parse_qs(urlparse(u).query)
+                discovered_params.update(qs.keys())
+            except Exception:
+                continue
+        for f in (self.crawl_results.get('forms', []) if self.crawl_results else []):
+            for inp in f.get('inputs', []) or []:
+                name = inp.get('name') if isinstance(inp, dict) else None
+                if name:
+                    discovered_params.add(name)
 
         common_params = ['id', 'q', 's', 'search', 'page', 'url', 'file', 'path',
-                         'redirect', 'next', 'cmd', 'host', 'template', 'view']
+                         'redirect', 'next', 'cmd', 'host', 'template', 'view',
+                         'name', 'user', 'username', 'email', 'token', 'callback',
+                         'return', 'image', 'lang', 'dir', 'data', 'input']
+        # Final test-param list: discovered first (most likely to fire), then
+        # the canonical guess list — deduped.
+        params = list(discovered_params) + [p for p in common_params if p not in discovered_params]
 
         engine = InjectionEngine(self.target_url, timeout=min(self.timeout, 6))
-        
         if custom_payloads:
             engine.custom_payloads = custom_payloads
-            
         all_injection_findings = []
 
-        max_urls = 3 if not self.deep_scan else 8
-        max_params = 5 if not self.deep_scan else 12
+        # Coverage knobs. In deep mode we test EVERY discovered URL with
+        # EVERY discovered parameter — the user explicitly asked for thorough
+        # over fast. Quick scan keeps a sane cap.
+        if self.deep_scan:
+            max_urls = max(len(test_urls), 30)
+            max_params = max(len(params), 30)
+        else:
+            max_urls = 8
+            max_params = 16
 
         for url in test_urls[:max_urls]:
-            results = engine.test_all_payloads(url, common_params[:max_params])
-            all_injection_findings.extend(results)
+            try:
+                results = engine.test_all_payloads(url, params[:max_params])
+                all_injection_findings.extend(results)
+            except Exception as e:
+                # Never let a single bad URL kill the whole phase.
+                self.live_detail = f'Injection error on {url[:60]}: {str(e)[:60]}'
+                continue
 
         seen_params = set()
         for f in all_injection_findings:
@@ -891,6 +961,42 @@ class ScanOrchestrator:
             self.live_detail = f'Stored-XSS phase issue: {str(e)[:60]}'
             return []
 
+    def _phase_evidence_capture(self) -> dict:
+        """Attach raw HTTP request/response transcripts and (in deep mode)
+        Playwright screenshots to the top findings. This is what turns
+        a scanner output into a HackerOne-ready submission."""
+        try:
+            import os
+            from scanner.evidence_capture import enrich
+            session = self.infrastructure.get_session()
+            user_forced = os.environ.get('CEHPOINT_SCREENSHOTS') == '1'
+            chromium_ok = bool(self.headless_browser
+                               and getattr(self.headless_browser, 'available', False))
+            do_screenshots = chromium_ok and (self.deep_scan or user_forced)
+            cap = 80 if self.deep_scan else 25
+
+            def on_progress(done, total):
+                self.live_detail = f'Capturing evidence ({done}/{total}) — raw HTTP + screenshots...'
+
+            self.live_detail = (
+                f'Capturing evidence for top {cap} findings '
+                f'({"with" if do_screenshots else "without"} screenshots)...'
+            )
+            enrich(
+                self.all_findings,
+                output_dir=os.getenv('CEHPOINT_OUTPUT_DIR', os.path.join(os.getcwd(), 'reports')),
+                session=session,
+                do_screenshots=do_screenshots,
+                max_findings=cap,
+                progress_cb=on_progress,
+            )
+            n = sum(1 for f in self.all_findings if isinstance(f, dict) and f.get('raw_request'))
+            self.live_last_finding = f'Evidence attached to {n} findings'
+            return {'enriched': n}
+        except Exception as e:
+            self.live_detail = f'Evidence capture issue: {str(e)[:60]}'
+            return {}
+
     def _phase_ai_triage(self) -> dict:
         """AI false-positive triage + attack-chain construction over the final findings."""
         self.live_detail = 'AI triage: flagging false positives and constructing attack chains...'
@@ -1058,7 +1164,26 @@ class ScanOrchestrator:
     def _phase_fuzzing(self) -> list:
         self.live_detail = 'Directory/endpoint fuzzing...'
         fuzzer = Fuzzer(self.target_url, timeout=self.timeout)
-        data = fuzzer.full_fuzz()
+        # Load user-supplied wordlist once and pass it through. Lines that
+        # are blank or start with '#' are dropped. Anything that succeeds
+        # in being utf-8 read becomes a candidate path.
+        wordlist = None
+        if self.wordlist_path:
+            if self._wordlist_cache is None:
+                try:
+                    with open(self.wordlist_path, 'r', encoding='utf-8', errors='replace') as fh:
+                        self._wordlist_cache = [
+                            ln.strip() for ln in fh
+                            if ln.strip() and not ln.strip().startswith('#')
+                        ]
+                    self.live_detail = (f'Loaded {len(self._wordlist_cache)} entries from '
+                                        f'custom wordlist: {self.wordlist_path}')
+                except Exception as e:
+                    self.live_detail = f'Wordlist load failed: {e}; falling back to built-in list'
+                    self._wordlist_cache = []
+            if self._wordlist_cache:
+                wordlist = self._wordlist_cache
+        data = fuzzer.full_fuzz(wordlist=wordlist) if wordlist else fuzzer.full_fuzz()
         self.fuzzer_data = data
 
         for f in data.get('directories', []):

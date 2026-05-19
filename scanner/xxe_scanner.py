@@ -50,7 +50,37 @@ class XXEScanner:
             pass
 
     def _test_blind_oob(self, findings, url):
-        # OAST features removed pending proper interactsh implementation.
+        """
+        Blind / Out-of-Band XXE detection via OAST callback.
+
+        STATUS: DISABLED — not operational. See KNOWN_ISSUES.md [P1] #3.
+
+        Why disabled:
+          The OAST detector module (scanner/oast_detector.py) was removed when the
+          placeholder oast.fun integration was deleted. Blind XXE/SSRF payloads are
+          embedded in XML bodies sent to the target, but without a live callback server
+          we have no way to observe the DNS/HTTP interaction that proves the server
+          made an outbound connection.
+
+        How to re-enable (see KNOWN_ISSUES.md for full implementation sketch):
+          1. Stand up an interactsh server:  interactsh-server -ip <your-server-ip>
+          2. Implement scanner/oast_client.py:
+               register_session() → get_callback_url(prefix) → poll_results(timeout)
+          3. Add --oast-server URL to cli/parser.py.
+          4. Restore this function body:
+               callback_url = oast_client.get_callback_url(prefix='xxe')
+               payload = '<!DOCTYPE foo [<!ENTITY xxe SYSTEM "http://{callback_url}/"> ]>...'
+               resp = self._try_xml_post(url, payload)
+               hits = oast_client.poll_results(timeout=10)
+               if hits:
+                   self._add_finding(findings, type='Blind XXE (OOB)', ...)
+          5. Update README.md to document the --oast-server flag.
+          6. Remove this no-op and the [P1] entry from KNOWN_ISSUES.md.
+
+        Until then, this method is intentionally a no-op.
+        The README and KNOWN_ISSUES.md document this gap honestly.
+        """
+        # no-op: OAST infrastructure not yet implemented — see docstring above
         pass
 
     def _test_xinclude(self, findings, url):

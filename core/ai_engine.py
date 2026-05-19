@@ -5,6 +5,11 @@ from urllib.parse import urlparse
 
 class SuperpowerAI:
     def __init__(self, api_key: Optional[str] = None):
+        try:
+            from dotenv import load_dotenv
+            load_dotenv(override=True)
+        except ImportError:
+            pass
         self.api_key = api_key or os.getenv('OPENROUTER_API_KEY', '')
         self.base_url = 'https://openrouter.ai/api/v1'
         self.models = self._discover_models()
@@ -72,6 +77,37 @@ Provide a JSON response with EXACTLY these keys:
 9. "compliance_issues": <GDPR/PCI-DSS/HIPAA/SOC2 clauses violated>
 
 Respond with valid JSON ONLY, no markdown."""
+
+    def chat_query(self, prompt: str) -> str:
+        if not self.is_available():
+            return "AI fallback: Please configure OPENROUTER_API_KEY."
+
+        data = {
+            'model': 'openrouter/auto:free',
+            'messages': [
+                {'role': 'system', 'content': 'You are a world-class penetration tester and cybersecurity expert adviser.'},
+                {'role': 'user', 'content': prompt}
+            ],
+            'temperature': 0.7,
+            'max_tokens': 3000,
+        }
+
+        for attempt in range(3):
+            for model in self.models:
+                try:
+                    data['model'] = model
+                    resp = self.session.post(
+                        f'{self.base_url}/chat/completions',
+                        json=data, timeout=90,
+                    )
+                    if resp.status_code == 200:
+                        return resp.json()['choices'][0]['message']['content']
+                    elif resp.status_code == 429:
+                        time.sleep(2 ** attempt)
+                except:
+                    continue
+            time.sleep(1)
+        return "Error: All models failed or timed out."
 
     def _query_llm(self, prompt: str) -> dict:
         data = {
@@ -236,12 +272,14 @@ Top 5 findings:
 {json.dumps([{'type':f.get('type'),'severity':f.get('severity'),'cvss':f.get('cvss',{}).get('score')} for f in sorted(all_findings, key=lambda x: {'Critical':0,'High':1,'Medium':2}.get(x.get('severity'),5))[:5]], indent=2)}
 
 Write in formal security assessment language. Include risk posture, key findings, and call to action."""
-        result = self._query_llm(prompt)
-        if result and 'summary' in result:
-            return result['summary']
+        result = self.chat_query(prompt)
+        if result and "Error: All models failed" not in result:
+            return result
         return f"Security assessment completed for {target_url}. {len(all_findings)} findings identified."
 
     def suggest_exploit_improvements(self, vuln_type: str, current_poc: str) -> str:
+        if not self.is_available():
+            return current_poc
         prompt = f"""Improve this PoC for {vuln_type} to make it more reliable and stealthy:
 
 Current PoC:
@@ -254,7 +292,6 @@ Provide:
 4. Detection bypass methods
 
 Respond as plain text."""
-        result = self._query_llm(prompt)
-        if result:
-            return json.dumps(result)
-        return current_poc
+        result = self.chat_query(prompt)
+        return result
+

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Cehpoint Enterprise Security Scanner v5.3.1 — Developer Documentation</title>
+<title>Cehpoint Enterprise Security Scanner v5.4 — Developer Documentation</title>
 <style>
   :root {
     --blue-900: #0a1628;
@@ -390,7 +390,7 @@
     <div class="sidebar-header">
       <h1>Cehpoint Enterprise Security Scanner</h1>
       <div class="sub">Developer Documentation</div>
-      <div class="version">v5.3.1 &middot; github.com/cehpoint-official/cehpoint-scanner</div>
+      <div class="version">v5.4 &middot; github.com/cehpoint-official/cehpoint-scanner</div>
     </div>
   <div class="sidebar-nav">
     <div class="section-label">Getting Started</div>
@@ -398,6 +398,7 @@
     <a href="#architecture">Architecture</a>
     <a href="#setup">Setup &amp; Installation</a>
     <a href="#usage">Usage Guide</a>
+    <a href="#desktop-gui">Desktop App (GUI)</a>
 
     <div class="section-label">Technical Reference</div>
     <a href="#modules">Module Reference</a>
@@ -406,7 +407,7 @@
     <a href="#configuration">Configuration</a>
 
     <div class="section-label">Analysis</div>
-    <a href="#changelog">Changelog (v5.3.1)</a>
+    <a href="#changelog" class="active">Changelog (v5.4)</a>
     <a href="#safety">Scope &amp; Safety</a>
     <a href="#strengths">Strengths</a>
     <a href="#weaknesses">AI &amp; Playwright Capabilities</a>
@@ -417,7 +418,7 @@
 
 <div class="main" id="main-content" role="main">
   <div class="topbar">
-    <h2>Cehpoint Enterprise Security Scanner <span class="badge">v5.3.1</span></h2>
+    <h2>Cehpoint Enterprise Security Scanner <span class="badge">v5.4</span></h2>
   </div>
 
   <div class="content">
@@ -635,20 +636,26 @@
       <div class="card">
         <div class="card-title">&#x1F4E6; Installation</div>
         <pre><code># Clone the repository
-git clone https://github.com/colourfulhacker/cehpoint-scanner.git
+git clone https://github.com/cehpoint-official/cehpoint-scanner.git
 cd cehpoint-scanner
-
-# (Optional) Create virtual environment
-python -m venv venv
-.\venv\Scripts\activate
-
-# Configure API key (optional, for AI features)
-# Edit .env file:
-OPENROUTER_API_KEY=sk-or-v1-your-key-here
 
 # Run — dependencies auto-install on first use!
 python main.py https://target.com</code></pre>
         <p><strong>No manual <code>pip install</code> needed.</strong> The tool auto-checks and installs missing dependencies on every run. For <code>--headless</code>, Playwright and Chromium auto-install on first use as well.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128187; Zero-friction Windows experience &mdash; just double-click <code>run.bat</code></div>
+        <p>The launcher script is a complete first-time-launch flow:</p>
+        <ol>
+          <li><strong>Checks Python 3.9+</strong> and reports the version.</li>
+          <li><strong>Auto-installs every Python dependency</strong> if missing (<code>requirements.txt</code>).</li>
+          <li><strong>Installs Playwright's Chromium</strong> if missing (~150 MB, one-time).</li>
+          <li><strong>Creates <code>.env</code> if missing</strong> and <strong>inline-prompts for your OpenRouter API key</strong> &mdash; paste once, never asked again. The "[A] Re-enter API key" menu option exists for rotation.</li>
+          <li><strong>Live-verifies the AI link</strong> by issuing a real <code>POST /chat/completions</code> against a chain of 5 free OpenRouter models. The verifier distinguishes <em>invalid key</em> (HTTP 401/403) from <em>transient upstream rate-limit</em> (HTTP 429) and surfaces the model that responded.</li>
+          <li>Drops the user into a 9-option <strong>Main Menu</strong>: Full / Deep / Kitchen Sink / Quick / Authenticated / SAST / Combined / CI-CD / SBOM, plus shortcuts to the Desktop GUI, the interactive CLI menu, the user guide, and the methodology list.</li>
+        </ol>
+        <p>The <strong>Kitchen Sink</strong> menu entry is the "I don't care about speed, find every bug" option &mdash; it runs every methodology (OWASP / ASVS / WSTG / NIST / PTES / OSSTMM), every injection family, active validation, verifier recheck, Playwright DOM + Stored XSS, AI triage, SBOM, and produces every report format.</p>
       </div>
 
       <div class="card">
@@ -782,6 +789,77 @@ python main.py https://example.com --auth-header "Authorization: Bearer xyz123"<
 [Q]  Quit</code></pre>
         <p>The <code>--authorized</code> flag is baked into every option so non-interactive use does not stall on the legal-notice prompt.</p>
       </div>
+    </section>
+
+
+    <!-- ============================== DESKTOP GUI ============================== -->
+    <section id="desktop-gui" class="section">
+      <h2>Desktop App (GUI) <span class="tag badge-good">NEW v5.3.1</span></h2>
+
+      <p>The Cehpoint Scanner ships with a premium dark-cyber PySide6 desktop client that wraps the entire CLI engine in a 7-tab workspace. It is the same orchestrator under the hood &mdash; no functionality has been removed for the GUI &mdash; just rendered through a UI that does not require a terminal.</p>
+
+      <div class="card">
+        <div class="card-title">&#128187; Running from source</div>
+        <pre><code># Install GUI dependencies (one-time)
+pip install -r requirements.txt
+pip install PySide6
+
+# Launch the desktop app
+python gui.py</code></pre>
+        <p>On Windows you can also double-click <code>run_gui.bat</code> instead of using the terminal.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128230; Building the standalone Windows EXE</div>
+        <p>A single-file <code>.exe</code> bundle is produced with PyInstaller. The supplied spec file already lists every dynamic scanner import, hidden module, and runtime data file:</p>
+        <pre><code># From the repo root, with PyInstaller available
+python -m PyInstaller --noconfirm CehpointScanner.spec
+
+# Output
+# dist/CehpointScanner.exe   (~120 MB self-contained Windows executable)</code></pre>
+        <p>The resulting EXE has no Python dependency on the target machine &mdash; just copy it and run it. Reports, the <code>.env</code> file, and the scan history database are written to <code>%USERPROFILE%\Documents\CehpointScanner\</code> (configurable in the Settings tab).</p>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128270; What the desktop app does</div>
+        <ul>
+          <li><strong>Dashboard</strong> &mdash; pick a scan profile (Full Web Audit / Quick Web Scan / Source Code Audit / Deep Penetration Test), enter a URL <em>or</em> a source folder (the Browse button only appears when SAST is selected), supply optional form-login credentials, cookie, custom rate limit, and engage.</li>
+          <li><strong>Pre-flight Health</strong> &mdash; live status of Python, third-party modules, Playwright Chromium, OpenRouter AI link, and outbound network. Includes a one-click <em>Install Playwright Browser</em> button.</li>
+          <li><strong>Live Scan</strong> &mdash; phase-by-phase progress, real-time findings counter, elapsed timer, full audit log, and a Stop Scan button.</li>
+          <li><strong>Vulnerability Analyzer</strong> &mdash; severity-colour-coded findings table with text + severity filters. Selecting a row shows evidence, AI-generated example payloads (on demand), remediation, and per-finding compliance mapping.</li>
+          <li><strong>AI Security Chat</strong> &mdash; ask the OpenRouter-backed copilot follow-up questions about payloads, fixes, or compliance.</li>
+          <li><strong>Reports Explorer</strong> &mdash; browse every generated artefact (HTML / JSON / JSONL / SARIF / CSV / DOCX / PDF) with size + timestamp, open with the system viewer, or reveal in Explorer.</li>
+          <li><strong>Settings</strong> &mdash; save / clear OpenRouter API key (written to your local <code>.env</code>), view user-data + reports folders, open them in Explorer, see the build version.</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128737; Authorisation gate</div>
+        <p>The dashboard contains an explicit <em>"I have written authorization to audit this target"</em> checkbox that is <strong>off by default</strong>. The Engage button refuses to launch until it is ticked &mdash; the GUI cannot bypass the legal control that the CLI enforces via <code>--authorized</code>.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#127919; Quality of evidence &mdash; new in this build</div>
+        <p>The scanner now ships four upgrades that close the biggest gaps a black-box scanner historically has:</p>
+        <ul>
+          <li><strong>Out-of-band detection (OAST)</strong> via <a href="https://github.com/projectdiscovery/interactsh" target="_blank">projectdiscovery/interact.sh</a> &mdash; the verifier confirms <em>blind</em> SSRF and <em>blind</em> RCE by issuing unique callback URLs / DNS records and polling for hits. Use <code>--oast-server</code> to point at a self-hosted collaborator.</li>
+          <li><strong>Per-finding evidence capture</strong>: raw HTTP/1.1 request transcript, raw response (headers + 4&nbsp;KB body excerpt), and a full-page Playwright PNG screenshot, saved under <code>reports/evidence/&lt;finding-id&gt;/</code>. Force-on with <code>--screenshots</code>.</li>
+          <li><strong>SPA-aware crawl fallback</strong>: when the async HTTP crawler detects a React / Vue / Angular / Next.js / Nuxt shell with no inline links, Playwright renders the seed URL and harvests both the post-JS <code>&lt;a href&gt;</code> graph and every XHR/fetch endpoint the SPA fires. Modern JS apps stop looking like empty <code>&lt;div id="app"&gt;</code> to the rest of the pipeline.</li>
+          <li><strong>Subdomain takeover &mdash; active confirmation</strong> with a CNAME-suffix database covering S3, CloudFront, Azure, GitHub Pages, Heroku, Vercel, Netlify, Shopify, Fastly, Pantheon, Ghost, Bitbucket, Surge, Tumblr, Unbounce. Dangling CNAMEs pointing at 404/410 from a known-prone service are flagged High with <code>verified: true</code>.</li>
+          <li><strong>Custom wordlists</strong>: pass <code>--wordlist /path/to/SecLists/.../big.txt</code> to replace the built-in 500-entry list.</li>
+          <li><strong>Cooperative scan cancellation</strong>: the GUI Stop button now signals the orchestrator's phase loop and waits 8&nbsp;s for the current phase to drain cleanly before falling back to a hard terminate.</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128268; Frozen-EXE safety</div>
+        <p>The desktop app is engineered to behave correctly when packaged as a single-file PyInstaller EXE:</p>
+        <ul>
+          <li>All file writes target a deterministic, writable user-data directory under <code>%USERPROFILE%\Documents\CehpointScanner\</code>. If that path is unavailable, the app falls back through <code>%USERPROFILE%\CehpointScanner\</code>, then <code>%TEMP%\CehpointScanner\</code>, so first launch never crashes on a redirected Documents folder.</li>
+          <li>Stream redirection happens <em>inside</em> the worker thread and is restored in a <code>finally</code> block &mdash; the main GUI thread's stdout / stderr are never hijacked.</li>
+          <li>Cross-thread UI updates go through a <code>QObject</code>-backed main-thread invoker so plain <code>threading.Thread</code> workers can post results back to widgets without tripping Qt's "Timers can only be used with threads started with QThread" warning.</li>
+          <li>The PyInstaller spec collects every <code>cli</code>, <code>core</code>, <code>scanner</code>, <code>reporter</code> and <code>utils</code> submodule so dynamically-imported scanner classes are bundled into the EXE.</li>
+        </ul>
     </section>
 
     <!-- ============================== SCOPE & SAFETY ============================== -->
@@ -924,13 +1002,14 @@ python main.py https://app.client.com \
         <div class="card-title">&#128295; <code>scanner/orchestrator.py</code> &mdash; ScanOrchestrator</div>
         <p>The central coordination class. The <code>run_all()</code> method executes a 12-phase scan pipeline with parallel phase groups:</p>
         <ol>
-          <li><strong>reconnaissance</strong> — DNS, tech fingerprinting, WAF, subdomains, interesting files</li>
-          <li><strong>advanced_recon</strong> + <strong>crawling</strong> + <strong>network_scan</strong> — run in parallel (concurrent group 1)</li>
-          <li><strong>fuzzing</strong> — directories, parameters, CMS, extensions, POST body</li>
-          <li><strong>web_scan</strong> + <strong>owasp_scan</strong> + <strong>api_scan</strong> + <strong>auth_scan</strong> — run in parallel (concurrent group 2)</li>
-          <li><strong>injection</strong> — 15 injection types across all discovered parameters</li>
-          <li><strong>exploit_validation</strong> — active exploit execution (if <code>--validate</code>)</li>
-          <li><strong>ai_analysis</strong> — OpenRouter-powered analysis (if <code>--no-ai</code> not set)</li>
+          <li><strong>WAF fingerprinting</strong> <span class="tag badge-good">NEW v5.4</span> &mdash; <code>WAFDetector</code> runs before any scanner module. If a WAF is detected, the rate limit is automatically lowered to the WAF's <code>recommended_rate</code>. WAF vendor and evidence are included in the final scan summary.</li>
+          <li><strong>reconnaissance</strong> &mdash; DNS, tech fingerprinting, WAF, subdomains, interesting files</li>
+          <li><strong>advanced_recon</strong> + <strong>crawling</strong> + <strong>network_scan</strong> &mdash; run in parallel (concurrent group 1)</li>
+          <li><strong>fuzzing</strong> &mdash; directories, parameters, CMS, extensions, POST body</li>
+          <li><strong>web_scan</strong> + <strong>owasp_scan</strong> + <strong>api_scan</strong> + <strong>auth_scan</strong> &mdash; run in parallel (concurrent group 2)</li>
+          <li><strong>injection</strong> &mdash; 35+ injection types across all discovered parameters (CSRF-aware POST, DOM-aware XSS)</li>
+          <li><strong>exploit_validation</strong> &mdash; active exploit execution (if <code>--validate</code>)</li>
+          <li><strong>ai_analysis</strong> &mdash; OpenRouter-powered analysis (if <code>--no-ai</code> not set)</li>
         </ol>
         <p>After all phases, runs cross-verification and unverifiable Critical/High findings are auto-downgraded to Info severity. If <code>--headless</code> is set, the headless browser starts before crawling for JS rendering and SPA route discovery.</p>
       </div>
@@ -1595,7 +1674,13 @@ Phase 12 │ ai_analysis         │ OpenRouter AI analysis (if enabled)
 
     <!-- ============================== CHANGELOG ============================== -->
     <section id="changelog" class="section">
-      <h2>Changelog — v5.3.1 <span class="tag badge-good">Latest Release</span></h2>
+      <h2>Changelog &mdash; v5.4 <span class="tag badge-good">Latest Release</span></h2>
+
+      <div class="alert alert-good">
+        <strong>v5.4 &mdash; Hardening pass: WAF auto-throttle, correlated browser UA profiles, CSRF-aware POST injection, DOM-aware XSS verification, structured HTTP evidence capture, and compliant-state report.</strong> All changes merged from the <code>fixes/</code> branch authored by Aashi Kaur.
+      </div>
+
+      <h2 style="margin-top:32px">v5.3.1</h2>
 
       <div class="alert alert-good">
         <strong>v5.3.1 &mdash; Rate-limit actually applies now.</strong> An audit found that the v5.3 <code>--rate-limit</code> flag only throttled traffic going through <code>InfrastructureManager.request()</code> &mdash; which is just 2 call sites in the orchestrator. The actual scan traffic from the 16 individual scanner modules (each creating its own <code>requests.Session</code>) bypassed the limiter entirely. Fixed by installing a process-wide token bucket via a one-time monkey-patch of <code>requests.Session.send</code> at scan start. 5 new wall-clock-verified regression tests guard against this regressing again. <strong>83 passing unit tests</strong> (up from 78).
@@ -1608,6 +1693,47 @@ Phase 12 │ ai_analysis         │ OpenRouter AI analysis (if enabled)
       </div>
 
       <div class="card">
+        <div class="card-title">&#128737; WAF fingerprinting + automatic rate-limit adaptation <span class="tag badge-good">NEW v5.4</span></div>
+        <p><code>scanner/orchestrator.py</code> now probes for WAF presence as the very first step of every scan &mdash; before any other module touches the target. If <code>WAFDetector</code> identifies a WAF (Cloudflare, Akamai, AWS WAF, ModSecurity, F5, Imperva, Sucuri, Radware, and 10+ more), the scanner automatically lowers <code>--rate-limit</code> to the WAF&rsquo;s <code>recommended_rate</code>. The user&rsquo;s explicit rate limit is never raised, only lowered. The WAF vendor, confidence evidence, and chosen rate are included in the scan summary dict and HTML report.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#127759; Correlated browser UA profiles <span class="tag badge-good">NEW v5.4</span></div>
+        <p><code>scanner/infrastructure.py</code> replaces a flat list of 10 User-Agent strings with 8 full <strong>browser UA profiles</strong>. Each profile pairs the UA with every secondary header the real browser sends: <code>Sec-CH-UA</code>, <code>Sec-CH-UA-Mobile</code>, <code>Sec-CH-UA-Platform</code>, <code>Sec-Fetch-Dest</code>, <code>Sec-Fetch-Mode</code>, <code>Sec-Fetch-Site</code>. Firefox and Safari profiles intentionally omit <code>Sec-CH-UA</code> headers (browser-correct). <code>build_hardened_session()</code> atomically applies the full profile to every new session.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128274; CSRF-aware POST injection testing <span class="tag badge-good">NEW v5.4</span></div>
+        <p><code>InjectionEngine._test_via_post()</code> now GETs the target URL first, scrapes for anti-forgery tokens using 5 regex patterns (covering Django, Rails, ASP.NET, Laravel, Angular), and injects the token into every POST body before sending the payload. Without this fix, POST-based injection tests on CSRF-protected apps silently returned HTTP&nbsp;403/422, masking real vulnerabilities.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128203; DOM-aware XSS context verification <span class="tag badge-good">NEW v5.4</span></div>
+        <p>A new <code>_verify_xss_context(payload, html)</code> function uses BeautifulSoup to confirm that a reflected payload is exploitable before a finding is raised. Checks four contexts: script block, event-handler attributes, live HTML elements, and unencoded visible text. Safe contexts (textarea, comments, title, noscript, style) are explicitly excluded. Eliminates false positives where a WAF encodes <code>&lt;script&gt;</code> to <code>&amp;lt;script&amp;gt;</code> but the old substring check still fired.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128203; <code>capture_evidence()</code> &mdash; structured HTTP evidence <span class="tag badge-good">NEW v5.4</span></div>
+        <p>New helper in <code>scanner/infrastructure.py</code> wraps a single HTTP request and returns a structured dict with the concise evidence string and the full request/response detail. All XSS findings now embed the exact HTTP exchange in their <code>evidence</code> field instead of a generic string.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128202; Compliant-state report <span class="tag badge-good">NEW v5.4</span></div>
+        <p><code>reporter/report_generator.py</code> now handles the zero-findings state. When no vulnerabilities are detected, a green <strong>&ldquo;[+] Status: Compliant&rdquo;</strong> banner is displayed and all charts, filters, compliance matrix, AI analysis, and findings sections are conditionally suppressed. Default report theme is now light mode.</p>
+      </div>
+
+      <h2 style="margin-top:48px">v5.3.1 <span class="tag">Previous</span></h2>
+
+      <div class="alert alert-good">
+        <strong>v5.3.1 &mdash; Rate-limit actually applies now.</strong> An audit found that the v5.3 <code>--rate-limit</code> flag only throttled traffic going through <code>InfrastructureManager.request()</code> &mdash; which is just 2 call sites in the orchestrator. The actual scan traffic from the 16 individual scanner modules (each creating its own <code>requests.Session</code>) bypassed the limiter entirely. Fixed by installing a process-wide token bucket via a one-time monkey-patch of <code>requests.Session.send</code> at scan start. 5 new wall-clock-verified regression tests guard against this regressing again. <strong>83 passing unit tests</strong> (up from 78).
+      </div>
+
+      <h2 style="margin-top:32px">v5.3</h2>
+
+      <div class="alert alert-good">
+        <strong>v5.3 &mdash; AI + Playwright capability pass.</strong> Closes every "limitation" v5.2 honestly listed. Business-logic flaws are now proposed by the LLM and executed safely. Stored XSS is confirmed in a real Chromium tab. Multi-step / SSO logins use Playwright when <code>requests</code> can't reach the form. AI false-positive triage runs after every scan. A pre-flight health check probes every subsystem so failures show up before the scan, not during it. <code>--rate-limit</code> is enforced process-wide via a one-time <code>requests.Session.send</code> patch so every scanner module honours it. 83 passing unit tests (up from 61).
+      </div>
+
         <div class="card-title">&#129504; AI-driven business-logic flaw detection</div>
         <p>New module <code>scanner/ai_business_logic.py</code>. The LLM is given the crawled forms + endpoints and asked to propose IDOR, mass-assignment, negative-amount, coupon, flow-skip, and role-escalation test cases. The module executes only the non-destructive ones &mdash; every <code>delete</code>, <code>drop</code>, <code>truncate</code>, or <code>purge</code> verb is rejected before execution &mdash; and reports only signals that match the AI's expected indicator. Deterministic fallback plan generated from the crawler output when no API key is present.</p>
 
