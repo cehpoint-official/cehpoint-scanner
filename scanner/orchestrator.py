@@ -1,7 +1,9 @@
-import asyncio, json, os, time, sys
+import asyncio, json, os, time, sys, logging
 from datetime import datetime
 from urllib.parse import urlparse
 from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError
+
+logger = logging.getLogger("cehpoint")
 
 from utils.helpers import validate_url, VulnSeverity, get_ip_address
 from core.cvss import CVSS3Calculator, BUSINESS_IMPACT, REMEDIATION, COMPLIANCE_MAP, RiskAssessment
@@ -177,6 +179,7 @@ class ScanOrchestrator:
             else:
                 self.live_detail = 'No WAF detected — proceeding at full speed'
         except Exception as e:
+            logger.warning(f"WAF probe failed: {e}")
             self.live_detail = f'WAF probe failed: {str(e)[:45]}'
         # ──────────────────────────────────────────────────────────────────
 

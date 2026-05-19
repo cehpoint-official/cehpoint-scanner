@@ -4,6 +4,8 @@ from urllib.parse import urlparse
 import requests
 from requests.adapters import HTTPAdapter, Retry
 
+logger = logging.getLogger("cehpoint")
+
 # ---------------------------------------------------------------------------
 # Browser UA profiles — each entry pairs a UA with the correlated secondary
 # headers that the real browser sends. Sending Chrome 125 with Accept: */*
@@ -422,40 +424,47 @@ def capture_evidence(session: requests.Session, method: str, url: str, **kwargs)
     kwargs.setdefault('verify', False)
     try:
         resp = session.request(method, url, **kwargs)
-    except requests.RequestException as exc:
+
+        req_headers = dict(resp.request.headers) if resp.request else {}
+        req_body = None
+        if resp.request and resp.request.body:
+            body = resp.request.body
+            req_body = body.decode('utf-8', errors='replace') if isinstance(body, bytes) else str(body)
+            if len(req_body) > 500:
+                req_body = req_body[:500] + '… [truncated]'
+
+        try:
+            resp_snippet = resp.text[:800] if resp.text else ''
+        except (UnicodeDecodeError, AttributeError):
+            try:
+                resp_snippet = resp.content[:800].decode('utf-8', errors='replace') if resp.content else ''
+            except Exception:
+                resp_snippet = ''
+
+        evidence_line = (
+            f'{method} {url} → HTTP {resp.status_code} '
+            f'({len(resp.content)} bytes, Content-Type: {resp.headers.get("Content-Type", "unknown")})'
+        )
+
         return {
-            'evidence': f'{method} {url} → connection error: {exc}',
+            'evidence': evidence_line,
+            'http': {
+                'method': method,
+                'url': url,
+                'request_headers': req_headers,
+                'request_body': req_body,
+                'status_code': resp.status_code,
+                'response_headers': dict(resp.headers),
+                'response_snippet': resp_snippet,
+                'response_obj': resp,
+            },
+        }
+    except Exception as exc:
+        logger.error(f"Error in capture_evidence: {exc}")
+        return {
+            'evidence': f'{method} {url} → connection or processing error: {exc}',
             'http': {'method': method, 'url': url, 'error': str(exc), 'response_obj': None},
         }
-
-    req_headers = dict(resp.request.headers) if resp.request else {}
-    req_body = None
-    if resp.request and resp.request.body:
-        body = resp.request.body
-        req_body = body.decode('utf-8', errors='replace') if isinstance(body, bytes) else str(body)
-        if len(req_body) > 500:
-            req_body = req_body[:500] + '… [truncated]'
-
-    resp_snippet = resp.text[:800] if resp.text else ''
-
-    evidence_line = (
-        f'{method} {url} → HTTP {resp.status_code} '
-        f'({len(resp.content)} bytes, Content-Type: {resp.headers.get("Content-Type", "unknown")})'
-    )
-
-    return {
-        'evidence': evidence_line,
-        'http': {
-            'method': method,
-            'url': url,
-            'request_headers': req_headers,
-            'request_body': req_body,
-            'status_code': resp.status_code,
-            'response_headers': dict(resp.headers),
-            'response_snippet': resp_snippet,
-            'response_obj': resp,
-        },
-    }
 
 
 # ---------------------------------------------------------------------------

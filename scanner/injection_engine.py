@@ -130,12 +130,47 @@ class InjectionEngine:
         """GET *url* and return (field_name, token_value) or (None, None)."""
         try:
             r = self.session.get(url, timeout=self.timeout, verify=False)
+            
+            # 1. Extract from HTTP response headers
+            header_keys = ['X-CSRF-Token', 'X-XSRF-Token', 'X-CSRFToken', 'CSRF-Token']
+            for hk in header_keys:
+                for r_hk, r_hv in r.headers.items():
+                    if r_hk.lower() == hk.lower() and r_hv:
+                        self.session.headers[r_hk] = r_hv
+                        return hk, r_hv
+
+            # 2. Extract from Set-Cookie patterns
+            cookie_keys = ['csrf_token', 'xsrf-token', 'csrftoken', 'xsrf_token', '_csrf']
+            try:
+                set_cookie_headers = r.raw.headers.getlist('Set-Cookie')
+            except AttributeError:
+                set_cookie_headers = []
+
+            for cookie_header in set_cookie_headers:
+                for part in cookie_header.split(';'):
+                    if '=' in part:
+                        c_name, c_val = part.split('=', 1)
+                        if any(ck in c_name.lower() for ck in cookie_keys) and c_val:
+                            clean_val = c_val.strip()
+                            if clean_val and not clean_val.lower().startswith('deleted'):
+                                if 'xsrf' in c_name.lower():
+                                    self.session.headers['X-XSRF-Token'] = clean_val
+                                return c_name.strip(), clean_val
+
+            # 3. Extract from request cookies
+            for ck in cookie_keys:
+                for c_name, c_val in r.cookies.items():
+                    if ck in c_name.lower() and c_val:
+                        if 'xsrf' in c_name.lower():
+                            self.session.headers['X-XSRF-Token'] = c_val
+                        return c_name, c_val
+
+            # 4. Extract from HTML body
             html = r.text
             for pat in self._CSRF_PATTERNS:
                 m = pat.search(html)
                 if m:
                     groups = m.groups()
-                    # patterns with 2 groups: (field_name, value); with 1 group: just value
                     if len(groups) == 2:
                         return groups[0], groups[1]
                     return 'csrf_token', groups[0]
@@ -260,36 +295,56 @@ class InjectionEngine:
 
             if not param_findings:
                 # Boolean-based SQLi: compare true/false against a BASELINE
+                # Profile baseline variance over 3 initial benign requests
+                baseline_url = f"{base}?{param}=1"
+                
+                def _normalize(text):
+                    text = re.sub(r'csrf[_-]?token["\s:=]+["\'][^"\']+["\']', '', text, flags=re.IGNORECASE)
+                    text = re.sub(r'\d{10,}', '', text)  # timestamps
+                    text = re.sub(r'nonce=["\'][^"\']+["\']', '', text, flags=re.IGNORECASE)
+                    return text.strip()
+
+                baseline_lengths = []
+                last_r_b_text = ""
+                for _ in range(3):
+                    try:
+                        r_b = self.session.get(baseline_url, timeout=self.timeout, verify=False)
+                        last_r_b_text = r_b.text
+                        baseline_lengths.append(len(_normalize(last_r_b_text)))
+                    except:
+                        pass
+                
+                if baseline_lengths:
+                    avg_len = sum(baseline_lengths) / len(baseline_lengths)
+                    variance = max(baseline_lengths) - min(baseline_lengths)
+                    true_threshold = max(15, variance * 1.5, avg_len * 0.02)
+                    false_threshold = max(50, variance * 3.0, avg_len * 0.05)
+                else:
+                    true_threshold = 50.0
+                    false_threshold = 100.0
+
+                norm_base = _normalize(last_r_b_text) if last_r_b_text else ""
+
                 for true_payload, false_payload in blind_queries:
                     try:
-                        baseline_url = f"{base}?{param}=1"
                         true_url = f"{base}?{param}={quote(true_payload)}"
                         false_url = f"{base}?{param}={quote(false_payload)}"
-                        r_baseline = self.session.get(baseline_url, timeout=self.timeout, verify=False)
                         r_true = self.session.get(true_url, timeout=self.timeout, verify=False)
                         r_false = self.session.get(false_url, timeout=self.timeout, verify=False)
 
-                        # Normalize: strip dynamic content (CSRF tokens, timestamps, nonces)
-                        def _normalize(text):
-                            text = re.sub(r'csrf[_-]?token["\s:=]+["\'][^"\']+["\']', '', text)
-                            text = re.sub(r'\d{10,}', '', text)  # timestamps
-                            text = re.sub(r'nonce=["\'][^"\']+["\']', '', text)
-                            return text.strip()
-
-                        norm_base = _normalize(r_baseline.text)
                         norm_true = _normalize(r_true.text)
                         norm_false = _normalize(r_false.text)
 
-                        # Only flag if true matches baseline AND false diverges significantly
-                        true_matches_baseline = abs(len(norm_true) - len(norm_base)) < 50
-                        false_diverges = abs(len(norm_true) - len(norm_false)) > 100
+                        # Only flag if true matches baseline AND false diverges significantly from baseline
+                        true_matches_baseline = abs(len(norm_true) - len(norm_base)) < true_threshold
+                        false_diverges = abs(len(norm_base) - len(norm_false)) > false_threshold
 
                         if true_matches_baseline and false_diverges:
                             param_findings.append({
                                 'type': 'Boolean-Based Blind SQL Injection',
                                 'param': param,
                                 'payload': f'{true_payload} vs {false_payload}',
-                                'evidence': f'Baseline-validated: true≈baseline, false differs by {abs(len(norm_true)-len(norm_false))}B',
+                                'evidence': f'Baseline-validated: true≈baseline, false differs by {abs(len(norm_base)-len(norm_false))}B (dynamic thresholds: true < {int(true_threshold)}B, false > {int(false_threshold)}B)',
                                 'url': base,
                                 'confidence': 'medium',
                             })
