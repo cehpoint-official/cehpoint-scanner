@@ -113,6 +113,70 @@ The GUI is engineered to behave correctly when packaged as a single-file PyInsta
 
 ---
 
+## What's new — quality upgrades
+
+The scanner was rebuilt around the realisation that **quality of evidence is more important than scan speed**. These features make the difference between a scanner that produces noise and one that produces shippable findings.
+
+### Out-of-band detection (OAST)
+
+[`scanner/oast.py`](scanner/oast.py) talks to projectdiscovery's free public `interact.sh` server (or any self-hosted collaborator via `--oast-server`). When the verifier cannot confirm a blind SSRF or blind RCE through in-band response inspection, it falls back to OAST: it issues a unique callback URL/DNS, sends the payload, and polls for an out-of-band hit. **Blind vulns that produce no observable on-channel response become detectable** — the single biggest detection gap in any black-box scanner.
+
+OAST currently confirms:
+- Blind SSRF (target fetches our URL with no in-band reflection)
+- Blind RCE via `nslookup` / `curl` injection
+- Foundation for blind XXE and Log4Shell-style JNDI lookups in future modules
+
+### Per-finding evidence capture
+
+[`scanner/evidence_capture.py`](scanner/evidence_capture.py) is a new pipeline phase that runs after the AI analysis. For each of the top 25–80 findings (sorted by severity) it captures:
+
+- **`raw_request`**: full HTTP/1.1-style transcript of the exact request the scanner sent
+- **`raw_response`**: full status line, headers, and a 4 KB body excerpt of the target's reply
+- **`screenshot`**: full-page PNG rendered through headless Chromium, saved under `reports/evidence/<finding-id>/screenshot.png` (deep-scan default; force-enable on quick scan with `--screenshots`)
+
+This is what turns a scanner report into something a triage engineer can reproduce **without re-running the scanner**.
+
+### Subdomain takeover — active confirmation, not heuristic
+
+[`scanner/advanced_recon.py`](scanner/advanced_recon.py) used to issue one HTTP request per fingerprint per subdomain and then short-circuit after the first iteration. Rewritten to fetch each subdomain **once**, evaluate every takeover fingerprint against the single response, and cross-reference against a CNAME-suffix database of known third-party services (S3, CloudFront, Azure, GitHub Pages, Heroku, Vercel, Netlify, Shopify, Fastly, Pantheon, Ghost, Bitbucket, Surge, Tumblr, Unbounce). A dangling CNAME pointing at a 404/410 from a known-takeover-prone service is now flagged High with `verified: true`.
+
+### Custom wordlists
+
+`--wordlist /path/to/SecLists/Discovery/Web-Content/big.txt` (or `-w`) replaces the built-in 500-entry list with your own. Comments (`#`) and blank lines are stripped. SecLists, raft-style, ffuf-friendly — all work.
+
+### JS-aware crawl fallback
+
+[`scanner/crawler.py`](scanner/crawler.py) now detects React/Vue/Angular/Next.js/Nuxt SPA shells after the async HTTP crawl finishes. If it sees `<div id="app">`, `<div id="root">`, `window.__NEXT_DATA__`, `data-reactroot`, `ng-version`, etc., **and** the static crawl found ≤ 4 pages or ≤ 8 endpoints, it spins up Playwright Chromium, renders the seed URL, and harvests both the post-JS `<a href>` set and every XHR/fetch call the SPA made. Those become the attack surface for the rest of the pipeline.
+
+### Cooperative scan cancellation
+
+The orchestrator's `_run_phase` now checks `_gui_stop` at every phase boundary. The GUI's Stop button used to call `QThread.terminate()` (Qt explicitly warns against this — it can corrupt `requests.Session`, the SQLite history DB, and the thread pool). It now sets the cooperative flag, waits 8 s for the current phase to finish, and only force-terminates as a last resort.
+
+### CLI flags added
+
+```text
+--wordlist, -w PATH     Custom wordlist for fuzzer / hidden-path discovery
+--oast-server URL       OAST collaborator base URL (default: oast.fun)
+--screenshots           Force per-finding screenshots even on quick scans
+```
+
+---
+
+## Desktop GUI — UX upgrades
+
+These changes landed alongside the quality work:
+
+- **23 phase rows** in the Live Scan panel (was 16). Every phase the orchestrator emits — `xxe_scan`, `smuggling_scan`, `oracle_scan`, `jwt_scan`, `deserialization_scan`, `wordpress_scan`, `js_bundle_scan`, `evidence_capture` — is visible with running/done/error/cancelled state.
+- **Findings stream into the analyzer table in real time** during the scan, deduplicated by `(type, url, param, evidence-prefix)`. A 30-minute deep scan no longer looks frozen.
+- **Analyzer detail pane now renders everything the scanner captured**: the actual payload that fired (separate from AI-generated alternates), CVSS 3.1 score + vector, CWE, methodology tags, verification status, reproduction steps from the PoC generator, plus per-finding actions (*Generate via AI*, *Copy HackerOne-style Markdown*, *Open Target URL*).
+- **HackerOne-style markdown export** in one click: every finding's writeup with summary, payload, evidence, repro steps, impact, remediation, CVSS, CWE, target — formatted ready to paste into a bug-bounty disclosure form.
+- **Keyboard shortcuts**: `Ctrl+1..7` switch tabs · `F5` refresh active tab · `Esc` stop scan · `Ctrl+R` re-run diagnostics · `Ctrl+L` focus URL input · `Ctrl+Q` quit.
+- **Post-scan toast** with severity breakdown, "Open HTML Report", "Open Reports Folder", "Go to Analyzer" actions.
+- **Health-row word-wrap** — long Playwright errors and report paths no longer truncate off the right edge.
+- **AI chat placeholder cleanup** — the "[AI is thinking…]" line is replaced (not appended) when the reply arrives.
+
+---
+
 ## Twelve-phase pipeline
 
 Each phase below corresponds to actual code in `scanner/orchestrator.py`. Parallel phases run concurrently; serial phases gate on prior phases.

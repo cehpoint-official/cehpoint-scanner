@@ -110,5 +110,14 @@ REPO:  {BRAND['repo']}
                         help='Max requests per second per host (0 = no limit). '
                              'Use this for production scans to avoid DoS-ing clients.')
     parser.add_argument('--scan-id', help='Unique ID for this scan run (used in report filenames)')
+    parser.add_argument('--wordlist', '-w',
+                        help='Path to a custom wordlist for fuzzer / hidden-path discovery '
+                             '(e.g. SecLists/Discovery/Web-Content/big.txt). Overrides the '
+                             'built-in 500-entry list.')
+    parser.add_argument('--oast-server',
+                        help='OAST collaborator base URL (default: public oast.fun). '
+                             'Used to confirm blind SSRF and blind RCE via out-of-band callbacks.')
+    parser.add_argument('--screenshots', action='store_true',
+                        help='Capture Playwright screenshots for the top findings (requires Chromium)')
     parser.add_argument('--version', action='version', version=f'v{BRAND["version"]}')
     return parser

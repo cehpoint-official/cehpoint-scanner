@@ -838,6 +838,19 @@ python -m PyInstaller --noconfirm CehpointScanner.spec
       </div>
 
       <div class="card">
+        <div class="card-title">&#127919; Quality of evidence &mdash; new in this build</div>
+        <p>The scanner now ships four upgrades that close the biggest gaps a black-box scanner historically has:</p>
+        <ul>
+          <li><strong>Out-of-band detection (OAST)</strong> via <a href="https://github.com/projectdiscovery/interactsh" target="_blank">projectdiscovery/interact.sh</a> &mdash; the verifier confirms <em>blind</em> SSRF and <em>blind</em> RCE by issuing unique callback URLs / DNS records and polling for hits. Use <code>--oast-server</code> to point at a self-hosted collaborator.</li>
+          <li><strong>Per-finding evidence capture</strong>: raw HTTP/1.1 request transcript, raw response (headers + 4&nbsp;KB body excerpt), and a full-page Playwright PNG screenshot, saved under <code>reports/evidence/&lt;finding-id&gt;/</code>. Force-on with <code>--screenshots</code>.</li>
+          <li><strong>SPA-aware crawl fallback</strong>: when the async HTTP crawler detects a React / Vue / Angular / Next.js / Nuxt shell with no inline links, Playwright renders the seed URL and harvests both the post-JS <code>&lt;a href&gt;</code> graph and every XHR/fetch endpoint the SPA fires. Modern JS apps stop looking like empty <code>&lt;div id="app"&gt;</code> to the rest of the pipeline.</li>
+          <li><strong>Subdomain takeover &mdash; active confirmation</strong> with a CNAME-suffix database covering S3, CloudFront, Azure, GitHub Pages, Heroku, Vercel, Netlify, Shopify, Fastly, Pantheon, Ghost, Bitbucket, Surge, Tumblr, Unbounce. Dangling CNAMEs pointing at 404/410 from a known-prone service are flagged High with <code>verified: true</code>.</li>
+          <li><strong>Custom wordlists</strong>: pass <code>--wordlist /path/to/SecLists/.../big.txt</code> to replace the built-in 500-entry list.</li>
+          <li><strong>Cooperative scan cancellation</strong>: the GUI Stop button now signals the orchestrator's phase loop and waits 8&nbsp;s for the current phase to drain cleanly before falling back to a hard terminate.</li>
+        </ul>
+      </div>
+
+      <div class="card">
         <div class="card-title">&#128268; Frozen-EXE safety</div>
         <p>The desktop app is engineered to behave correctly when packaged as a single-file PyInstaller EXE:</p>
         <ul>

@@ -112,7 +112,7 @@ except ImportError:
     load_dotenv = set_key = None
 
 from PySide6.QtCore import Qt, QThread, Signal, Slot, QTimer, QUrl, QObject
-from PySide6.QtGui import QColor, QBrush, QDesktopServices
+from PySide6.QtGui import QColor, QBrush, QDesktopServices, QShortcut, QKeySequence
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QFrame, QLabel, QPushButton, QLineEdit, QCheckBox, QComboBox,
@@ -539,6 +539,7 @@ class ScanWorker(QThread):
     phase_signal = Signal(str, str)
     detail_signal = Signal(str)
     findings_count_signal = Signal(int)
+    new_finding_signal = Signal(dict)
     completion_signal = Signal(dict, dict)
     error_signal = Signal(str)
 
@@ -631,16 +632,38 @@ class ScanWorker(QThread):
                 rate_limit=rate_limit,
             )
 
+            # Track which findings have been streamed to the GUI so we only
+            # emit new ones (the orchestrator's all_findings is append-only).
+            streamed_keys: set = set()
+
             def progress_cb(name, status, *args):
                 if self._stop:
-                    return
-                self.phase_signal.emit(name, status)
-                if self.orchestrator is not None:
+                    # Cooperative cancellation — orchestrator phases check
+                    # `self.orchestrator._gui_stop` between long operations.
                     try:
-                        self.detail_signal.emit(self.orchestrator.live_detail or "Scanning...")
-                        self.findings_count_signal.emit(len(self.orchestrator.all_findings))
+                        setattr(self.orchestrator, '_gui_stop', True)
                     except Exception:
                         pass
+                self.phase_signal.emit(name, status)
+                if self.orchestrator is None:
+                    return
+                try:
+                    self.detail_signal.emit(self.orchestrator.live_detail or "Scanning...")
+                    findings = list(self.orchestrator.all_findings or [])
+                    self.findings_count_signal.emit(len(findings))
+                    # Stream newly-discovered findings to the analyzer table
+                    # in real time so a 30-minute scan does not look frozen.
+                    for f in findings:
+                        if not isinstance(f, dict):
+                            continue
+                        key = (f.get('type', ''), f.get('url', ''),
+                               f.get('param', ''), f.get('evidence', '')[:60])
+                        if key in streamed_keys:
+                            continue
+                        streamed_keys.add(key)
+                        self.new_finding_signal.emit(f)
+                except Exception:
+                    pass
 
             start_time = time.time()
             results = self.orchestrator.run_all(progress_callback=progress_cb)
@@ -730,22 +753,30 @@ class CehpointScannerApp(QMainWindow):
     ]
 
     PHASE_LABELS = [
-        ('reconnaissance',  'Reconnaissance & OSINT'),
-        ('advanced_recon',  'Advanced Reconnaissance'),
-        ('crawling',        'Crawling & Asset Discovery'),
-        ('fuzzing',         'Fuzzing & Parameter Discovery'),
-        ('network_scan',    'Network / Infrastructure'),
-        ('web_scan',        'Web Vulnerability Assessment'),
-        ('owasp_scan',      'OWASP Top 10 Checks'),
-        ('api_scan',        'API Security Testing'),
-        ('auth_scan',       'Authentication & Session'),
-        ('injection',       'Active Injection Audits'),
-        ('business_logic',  'AI Business-Logic Tests'),
-        ('stored_xss',      'Stored XSS (Playwright)'),
-        ('dependency_scan', 'Dependency CVEs'),
+        ('reconnaissance',    'Reconnaissance & OSINT'),
+        ('advanced_recon',    'Advanced Reconnaissance (crt.sh / dorking)'),
+        ('crawling',          'Crawling & Asset Discovery'),
+        ('network_scan',      'Network / Infrastructure / TLS'),
+        ('fuzzing',           'Fuzzing & Parameter Discovery'),
+        ('web_scan',          'Web Vulnerability Assessment'),
+        ('owasp_scan',        'OWASP Top 10 Checks'),
+        ('api_scan',          'API Security Testing'),
+        ('auth_scan',         'Authentication & Session'),
+        ('xxe_scan',          'XXE (XInclude / SVG / SOAP)'),
+        ('smuggling_scan',    'HTTP Request Smuggling'),
+        ('oracle_scan',       'Padding Oracle (CBC-PKCS7)'),
+        ('jwt_scan',          'JWT Attacks (alg:none / kid / jku)'),
+        ('deserialization_scan', 'Insecure Deserialization'),
+        ('wordpress_scan',    'WordPress / CMS-specific'),
+        ('js_bundle_scan',    'JS Bundle Secret Extraction'),
+        ('injection',         'Active Injection Audits (35+ types)'),
+        ('business_logic',    'AI Business-Logic Tests'),
+        ('stored_xss',        'Stored XSS (real-browser confirmation)'),
+        ('dependency_scan',   'Dependency CVEs (OSV / NVD)'),
         ('exploit_validation','Active Exploit Validation'),
-        ('ai_analysis',     'AI Remediation Guidance'),
-        ('ai_triage',       'AI False-Positive Triage'),
+        ('ai_analysis',       'AI Remediation Guidance'),
+        ('evidence_capture',  'Evidence Capture (raw HTTP + screenshots)'),
+        ('ai_triage',         'AI False-Positive Triage'),
     ]
 
     def __init__(self):
@@ -834,6 +865,33 @@ class CehpointScannerApp(QMainWindow):
         self._make_chat_tab()
         self._make_reports_tab()
         self._make_settings_tab()
+
+        # ── Global keyboard shortcuts ────────────────────────────────
+        # Ctrl+1..7 → switch tab; F5 → refresh diagnostics/reports;
+        # Esc → stop scan; Ctrl+R → re-run health; Ctrl+L → focus URL;
+        # Ctrl+Q → quit.
+        def _switch(idx):
+            return lambda: (self.stack.setCurrentIndex(idx),
+                             self.nav_buttons[idx].setChecked(True))
+        for i in range(len(self.nav_buttons)):
+            QShortcut(QKeySequence(f"Ctrl+{i+1}"), self, activated=_switch(i))
+        QShortcut(QKeySequence("F5"), self, activated=self._refresh_active_tab)
+        QShortcut(QKeySequence("Esc"), self, activated=self._stop_scan)
+        QShortcut(QKeySequence("Ctrl+R"), self, activated=self._run_health_check)
+        QShortcut(QKeySequence("Ctrl+L"), self,
+                  activated=lambda: (self.stack.setCurrentIndex(0),
+                                     self.nav_buttons[0].setChecked(True),
+                                     self.target_input.setFocus(),
+                                     self.target_input.selectAll()))
+        QShortcut(QKeySequence("Ctrl+Q"), self, activated=self.close)
+
+    def _refresh_active_tab(self):
+        """Smart F5 — refresh whatever is on screen right now."""
+        idx = self.stack.currentIndex()
+        if idx == 1:
+            self._run_health_check()
+        elif idx == 5:
+            self._refresh_reports()
 
     def _on_nav_click(self):
         idx = self.sender().property("tab_index")
@@ -956,6 +1014,7 @@ class CehpointScannerApp(QMainWindow):
         self.lbl_output_dir = QLabel(self.output_dir)
         self.lbl_output_dir.setStyleSheet("color: #00F0FF; font-family: Consolas, monospace; font-size: 12px;")
         self.lbl_output_dir.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.lbl_output_dir.setWordWrap(True)
         out_l.addWidget(self.lbl_output_dir, 1)
 
         btn_change_out = QPushButton("Change…")
@@ -1048,12 +1107,18 @@ class CehpointScannerApp(QMainWindow):
             ('ai', 'OpenRouter AI Channel'),
             ('internet', 'External Network Access'),
         ]:
-            row = QHBoxLayout()
+            # Two-line layout: bold subsystem name on top, status detail
+            # below with word-wrap so long Playwright "Executable doesn't
+            # exist at..." messages don't truncate off the right edge.
+            sub_row = QVBoxLayout()
             n = QLabel(f"<b>{name}</b>"); n.setStyleSheet("font-size: 13px; color: #ffffff;")
-            s = QLabel("Checking…"); s.setAlignment(Qt.AlignRight)
-            s.setStyleSheet("color: #8e8e9a;")
-            row.addWidget(n, 1); row.addWidget(s)
-            cl.addLayout(row)
+            s = QLabel("Checking…")
+            s.setStyleSheet("color: #8e8e9a; font-size: 12px;")
+            s.setWordWrap(True)
+            s.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            sub_row.addWidget(n)
+            sub_row.addWidget(s)
+            cl.addLayout(sub_row)
             self.health_rows[key] = s
         lay.addWidget(card)
 
@@ -1288,22 +1353,57 @@ class CehpointScannerApp(QMainWindow):
         self.detail_url.setVisible(False)
         self.detail_layout.addWidget(self.detail_url)
 
+        # CVSS / CWE / parameter / methodology — one-line summary chip row
+        self.detail_meta = QLabel()
+        self.detail_meta.setStyleSheet("color: #b0b0bb; font-size: 12px;")
+        self.detail_meta.setWordWrap(True); self.detail_meta.setVisible(False)
+        self.detail_meta.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.detail_layout.addWidget(self.detail_meta)
+
         self.detail_desc = QLabel(); self.detail_desc.setStyleSheet("color: #d8d8e0;")
         self.detail_desc.setWordWrap(True); self.detail_desc.setVisible(False)
         self.detail_layout.addWidget(self.detail_desc)
 
+        # ── Actual payload that triggered the finding ────────────────
+        self.lbl_actual_payload = QLabel("PAYLOAD THAT FIRED")
+        self.lbl_actual_payload.setStyleSheet("font-weight: 800; font-size: 11px; color: #39FF14; letter-spacing: 0.8px;")
+        self.lbl_actual_payload.setVisible(False); self.detail_layout.addWidget(self.lbl_actual_payload)
+        self.detail_actual_payload = QTextEdit()
+        self.detail_actual_payload.setReadOnly(True); self.detail_actual_payload.setFixedHeight(60)
+        self.detail_actual_payload.setStyleSheet("background-color: #06120a; border: 1px solid #1f4a2a; border-radius: 4px; color: #c8ffd4; font-family: Consolas, monospace;")
+        self.detail_actual_payload.setVisible(False); self.detail_layout.addWidget(self.detail_actual_payload)
+
+        # ── Validated evidence ───────────────────────────────────────
         self.lbl_proof = QLabel("VALIDATED EVIDENCE")
         self.lbl_proof.setStyleSheet("font-weight: 800; font-size: 11px; color: #00F0FF; letter-spacing: 0.8px;")
         self.lbl_proof.setVisible(False); self.detail_layout.addWidget(self.lbl_proof)
         self.detail_proof = QTextEdit(); self.detail_proof.setReadOnly(True); self.detail_proof.setFixedHeight(130)
         self.detail_proof.setVisible(False); self.detail_layout.addWidget(self.detail_proof)
 
-        self.lbl_payloads = QLabel("EXAMPLE PAYLOADS")
+        # ── Reproduction steps (from PoC generator) ──────────────────
+        self.lbl_steps = QLabel("REPRODUCTION STEPS")
+        self.lbl_steps.setStyleSheet("font-weight: 800; font-size: 11px; color: #00F0FF; letter-spacing: 0.8px;")
+        self.lbl_steps.setVisible(False); self.detail_layout.addWidget(self.lbl_steps)
+        self.detail_steps = QTextEdit(); self.detail_steps.setReadOnly(True); self.detail_steps.setFixedHeight(110)
+        self.detail_steps.setVisible(False); self.detail_layout.addWidget(self.detail_steps)
+
+        # ── AI alt payloads (on-demand) ──────────────────────────────
+        ai_row = QHBoxLayout()
+        self.lbl_payloads = QLabel("ADDITIONAL PAYLOAD IDEAS")
         self.lbl_payloads.setStyleSheet("font-weight: 800; font-size: 11px; color: #39FF14; letter-spacing: 0.8px;")
-        self.lbl_payloads.setVisible(False); self.detail_layout.addWidget(self.lbl_payloads)
-        self.detail_payloads = QTextEdit(); self.detail_payloads.setReadOnly(True); self.detail_payloads.setFixedHeight(100)
+        self.lbl_payloads.setVisible(False)
+        ai_row.addWidget(self.lbl_payloads, 1)
+        self.btn_gen_payloads = QPushButton("Generate via AI")
+        self.btn_gen_payloads.setProperty("class", "btn-secondary")
+        self.btn_gen_payloads.setCursor(Qt.PointingHandCursor)
+        self.btn_gen_payloads.setVisible(False)
+        self.btn_gen_payloads.clicked.connect(self._gen_ai_payloads)
+        ai_row.addWidget(self.btn_gen_payloads)
+        self.detail_layout.addLayout(ai_row)
+        self.detail_payloads = QTextEdit(); self.detail_payloads.setReadOnly(True); self.detail_payloads.setFixedHeight(110)
         self.detail_payloads.setVisible(False); self.detail_layout.addWidget(self.detail_payloads)
 
+        # ── Remediation ──────────────────────────────────────────────
         self.lbl_remediation = QLabel("REMEDIATION")
         self.lbl_remediation.setStyleSheet("font-weight: 800; font-size: 11px; color: #FF9900; letter-spacing: 0.8px;")
         self.lbl_remediation.setVisible(False); self.detail_layout.addWidget(self.lbl_remediation)
@@ -1311,6 +1411,7 @@ class CehpointScannerApp(QMainWindow):
         self.detail_remediation.setWordWrap(True); self.detail_remediation.setVisible(False)
         self.detail_layout.addWidget(self.detail_remediation)
 
+        # ── Compliance ───────────────────────────────────────────────
         self.lbl_compliance = QLabel("COMPLIANCE MAPPING")
         self.lbl_compliance.setStyleSheet("font-weight: 800; font-size: 11px; color: #8e8e9a; letter-spacing: 0.8px;")
         self.lbl_compliance.setVisible(False); self.detail_layout.addWidget(self.lbl_compliance)
@@ -1318,6 +1419,25 @@ class CehpointScannerApp(QMainWindow):
         self.detail_compliance.setWordWrap(True); self.detail_compliance.setVisible(False)
         self.detail_layout.addWidget(self.detail_compliance)
 
+        # ── Action row: copy disclosure markdown, open in browser, screenshot
+        action_row = QHBoxLayout()
+        self.btn_copy_markdown = QPushButton("Copy HackerOne-style Markdown")
+        self.btn_copy_markdown.setProperty("class", "btn-secondary")
+        self.btn_copy_markdown.setCursor(Qt.PointingHandCursor)
+        self.btn_copy_markdown.setVisible(False)
+        self.btn_copy_markdown.clicked.connect(self._copy_disclosure_markdown)
+        action_row.addWidget(self.btn_copy_markdown)
+        self.btn_open_url = QPushButton("Open Target URL")
+        self.btn_open_url.setProperty("class", "btn-secondary")
+        self.btn_open_url.setCursor(Qt.PointingHandCursor)
+        self.btn_open_url.setVisible(False)
+        self.btn_open_url.clicked.connect(self._open_finding_url)
+        action_row.addWidget(self.btn_open_url)
+        action_row.addStretch()
+        self.detail_layout.addLayout(action_row)
+        self._action_row = action_row  # kept for future tweaks
+
+        self._current_finding: dict | None = None
         self.detail_layout.addStretch()
         scroll.setWidget(inner)
         split.addWidget(scroll)
@@ -1349,21 +1469,30 @@ class CehpointScannerApp(QMainWindow):
 
     def _show_detail_placeholder(self, show):
         self.placeholder.setVisible(show)
-        for w in (self.detail_sev, self.detail_title, self.detail_url, self.detail_desc,
-                  self.lbl_proof, self.detail_proof, self.lbl_payloads, self.detail_payloads,
+        for w in (self.detail_sev, self.detail_title, self.detail_url, self.detail_meta,
+                  self.detail_desc,
+                  self.lbl_actual_payload, self.detail_actual_payload,
+                  self.lbl_proof, self.detail_proof,
+                  self.lbl_steps, self.detail_steps,
+                  self.lbl_payloads, self.btn_gen_payloads, self.detail_payloads,
                   self.lbl_remediation, self.detail_remediation,
-                  self.lbl_compliance, self.detail_compliance):
+                  self.lbl_compliance, self.detail_compliance,
+                  self.btn_copy_markdown, self.btn_open_url):
             w.setVisible(not show)
 
     def _render_finding(self, f):
         self._show_detail_placeholder(False)
+        self._current_finding = f
+
         sev = f.get('severity', 'Info')
         title = f.get('type', 'Unknown')
         url = f.get('url', '')
         desc = f.get('description', 'No description provided.')
-        evidence = f.get('evidence') or f.get('verification', {}).get('detail', 'No explicit validation evidence.')
-        remediation = f.get('remediation', '') or "Apply input validation, output encoding and least-privilege defaults."
-        compliance = f.get('compliance_mapping', {}) or {}
+        evidence = (f.get('evidence')
+                    or (f.get('verification') or {}).get('detail')
+                    or 'No explicit validation evidence.')
+        remediation_raw = f.get('remediation', '')
+        compliance = f.get('compliance_mapping') or f.get('compliance') or {}
 
         palette = {
             'Critical': ('#FF3131', '#0a0a0f'),
@@ -1380,11 +1509,88 @@ class CehpointScannerApp(QMainWindow):
 
         self.detail_title.setText(title)
         self.detail_url.setText(url or '—')
+
+        # Meta chip row: CVSS / CWE / param / methodology / verified flag
+        cvss = f.get('cvss') or {}
+        cvss_score = cvss.get('score') if isinstance(cvss, dict) else cvss
+        cvss_vector = cvss.get('vector', '') if isinstance(cvss, dict) else ''
+        cwe = f.get('cwe', '') or (f.get('poc') or {}).get('cwe', '')
+        param = f.get('param', '')
+        methodology = f.get('methodology', [])
+        if isinstance(methodology, list):
+            methodology = ', '.join(methodology[:3])
+        is_verified = bool(f.get('verified'))
+        verified_label = '✔ verified' if is_verified else 'unverified'
+        verified_colour = '#39FF14' if is_verified else '#8e8e9a'
+        bits = []
+        if cvss_score is not None:
+            bits.append(f"<b>CVSS</b>: {cvss_score}")
+        if cvss_vector:
+            bits.append(f"<span style='font-family:Consolas,monospace'>{cvss_vector}</span>")
+        if cwe:
+            bits.append(f"<b>CWE</b>: {cwe}")
+        if param:
+            bits.append(f"<b>Param</b>: <span style='font-family:Consolas,monospace'>{param}</span>")
+        if methodology:
+            bits.append(f"<b>Methodology</b>: {methodology}")
+        bits.append(f"<b style='color:{verified_colour}'>{verified_label}</b>")
+        self.detail_meta.setText(' &nbsp;·&nbsp; '.join(bits))
+
         self.detail_desc.setText(desc)
+
+        # Real payload that fired (scanner-captured), not AI-generated
+        actual_payload = f.get('payload') or (f.get('poc') or {}).get('payload') or ''
+        if actual_payload:
+            self.detail_actual_payload.setPlainText(str(actual_payload)[:1000])
+        else:
+            self.detail_actual_payload.setPlainText('(no scanner-captured payload — see Evidence below)')
+
         self.detail_proof.setPlainText(str(evidence)[:4000])
 
-        # Payloads — call AI only on demand, in a thread, never on the UI thread.
-        self.detail_payloads.setPlainText("Generating example payloads…")
+        # Reproduction steps (numbered)
+        steps = (f.get('reproduction_steps')
+                 or (f.get('poc') or {}).get('reproduction_steps')
+                 or [])
+        if isinstance(steps, list) and steps:
+            self.detail_steps.setPlainText('\n'.join(
+                f"{i+1}. {s}" for i, s in enumerate(steps[:20])))
+        else:
+            self.detail_steps.setPlainText('(no automated reproduction steps recorded for this finding)')
+
+        # AI payload area starts empty — only fills when user clicks the
+        # Generate button. Avoids the per-click network round-trip we had
+        # before, which caused the analyzer to feel sluggish offline.
+        self.detail_payloads.setPlainText('(click "Generate via AI" to ask the AI for alternate payloads)')
+
+        if isinstance(remediation_raw, list):
+            remediation_text = '\n'.join(f'• {r}' for r in remediation_raw)
+        elif remediation_raw:
+            remediation_text = str(remediation_raw)
+        else:
+            remediation_text = ('Apply input validation, output encoding, least-privilege '
+                                'defaults, and modern framework escape primitives.')
+        self.detail_remediation.setText(remediation_text)
+
+        if compliance:
+            if isinstance(compliance, dict):
+                parts = [f"<b>{k}</b>: {v}" for k, v in compliance.items()]
+            elif isinstance(compliance, list):
+                parts = [f"<b>{c}</b>" for c in compliance]
+            else:
+                parts = [str(compliance)]
+            self.detail_compliance.setText('<br>'.join(parts))
+        else:
+            self.detail_compliance.setText("Standard secure-by-default hardening applies.")
+
+    def _gen_ai_payloads(self):
+        """Fetch AI-generated alternative payloads for the current finding.
+        Triggered explicitly by user click so offline keys don't time out
+        on every row selection."""
+        f = self._current_finding or {}
+        if not f:
+            return
+        self.detail_payloads.setPlainText("Generating example payloads… (calling AI)")
+        self.btn_gen_payloads.setEnabled(False)
         def gen():
             try:
                 from core.ai_engine import SuperpowerAI
@@ -1396,19 +1602,55 @@ class CehpointScannerApp(QMainWindow):
                 ) or []
             except Exception as e:
                 payloads = [f"(unable to generate payloads: {e})"]
-            text = '\n'.join(str(p) for p in payloads) or 'No payload suggestions available.'
-            run_on_main(lambda: self.detail_payloads.setPlainText(text))
+            text = '\n'.join(str(p) for p in payloads) or 'No additional payload suggestions available.'
+            def finish():
+                self.detail_payloads.setPlainText(text)
+                self.btn_gen_payloads.setEnabled(True)
+            run_on_main(finish)
         threading.Thread(target=gen, daemon=True).start()
 
-        self.detail_remediation.setText(remediation)
+    def _copy_disclosure_markdown(self):
+        """Copy a HackerOne / Bugcrowd-style markdown writeup of the
+        current finding to the clipboard so the user can paste it
+        directly into a disclosure form."""
+        f = self._current_finding or {}
+        if not f:
+            return
+        from datetime import datetime as _dt
+        cvss = f.get('cvss') or {}
+        score = cvss.get('score', 'N/A') if isinstance(cvss, dict) else cvss
+        vector = cvss.get('vector', '') if isinstance(cvss, dict) else ''
+        steps = (f.get('reproduction_steps')
+                 or (f.get('poc') or {}).get('reproduction_steps') or [])
+        steps_md = ('\n'.join(f"{i+1}. {s}" for i, s in enumerate(steps))
+                    or '_See the evidence section for details._')
+        remediation = f.get('remediation', '')
+        if isinstance(remediation, list):
+            remediation = '\n'.join(f'- {r}' for r in remediation)
+        md = (
+            f"# {f.get('type', 'Vulnerability')} — {f.get('severity', 'Info')}\n\n"
+            f"**Target**: `{f.get('url', '')}`\n"
+            f"**Parameter**: `{f.get('param', 'n/a')}`\n"
+            f"**CVSS 3.1**: {score}  `{vector}`\n"
+            f"**CWE**: {f.get('cwe', 'n/a')}\n"
+            f"**Verified**: {'Yes' if f.get('verified') else 'No (manual review recommended)'}\n"
+            f"**Reported**: {_dt.now().strftime('%Y-%m-%d')}\n\n"
+            f"## Summary\n{f.get('description', '')}\n\n"
+            f"## Payload\n```\n{f.get('payload') or (f.get('poc') or {}).get('payload', '(none captured)')}\n```\n\n"
+            f"## Evidence\n```\n{(f.get('evidence') or '')[:2000]}\n```\n\n"
+            f"## Steps to Reproduce\n{steps_md}\n\n"
+            f"## Impact\n{f.get('business_impact', 'Security impact requires remediation.')}\n\n"
+            f"## Remediation\n{remediation or 'Apply input validation and secure-by-default framework primitives.'}\n"
+        )
+        QApplication.clipboard().setText(md)
+        QMessageBox.information(self, "Copied",
+                                "HackerOne-style disclosure markdown copied to clipboard.")
 
-        if compliance:
-            parts = []
-            for std, clause in compliance.items():
-                parts.append(f"<b>{std}</b>: {clause}")
-            self.detail_compliance.setText("<br>".join(parts))
-        else:
-            self.detail_compliance.setText("Standard secure-by-default hardening applies.")
+    def _open_finding_url(self):
+        f = self._current_finding or {}
+        url = f.get('url', '')
+        if url:
+            QDesktopServices.openUrl(QUrl(url))
 
     # ---------- Tab 4: AI Chat ----------
     def _make_chat_tab(self):
@@ -1450,8 +1692,28 @@ class CehpointScannerApp(QMainWindow):
         if not msg:
             return
         self.chat_input.clear()
+        self.chat_input.setEnabled(False)
+        self.btn_send_chat.setEnabled(False)
         self.chat_view.append(f"<br><span style='color:#ffffff;'><b>[You]</b></span> {msg}")
-        self.chat_view.append("<span style='color:#8e8e9a;'><i>[AI is thinking…]</i></span>")
+        # Insert a placeholder we can find + delete later. The unique marker
+        # tag is removed when the real reply arrives, so the "thinking" line
+        # does not accumulate forever in the transcript.
+        marker = '<!-- ai-thinking-marker -->'
+        self.chat_view.append(f"{marker}<span style='color:#8e8e9a;'><i>[AI is thinking…]</i></span>")
+
+        def replace_marker(reply_html: str):
+            # Strip the latest "[AI is thinking…]" line before appending
+            # the real reply so the transcript doesn't accumulate stale
+            # placeholders. Falling back to plain append if not found.
+            text = self.chat_view.toPlainText()
+            if '[AI is thinking…]' in text:
+                idx = text.rfind('[AI is thinking…]')
+                text = text[:idx].rstrip()
+                self.chat_view.setPlainText(text)
+            self.chat_view.append(reply_html)
+            self.chat_input.setEnabled(True)
+            self.btn_send_chat.setEnabled(True)
+            self.chat_input.setFocus()
 
         def worker():
             try:
@@ -1465,12 +1727,10 @@ class CehpointScannerApp(QMainWindow):
                         "You are a Senior Penetration Tester advising a developer. Be concise, "
                         "technical and actionable. Developer asked:\n" + msg)
                     resp = ai.chat_query(prompt)
-                run_on_main(lambda: self.chat_view.append(
-                    f"<br><span style='color:#39FF14;'><b>[AI Pentester]</b></span> {resp}"))
+                reply_html = f"<span style='color:#39FF14;'><b>[AI Pentester]</b></span> {resp}"
             except Exception as e:
-                err = str(e)
-                run_on_main(lambda: self.chat_view.append(
-                    f"<br><span style='color:#FF3131;'><b>[Error]</b></span> {err}"))
+                reply_html = f"<span style='color:#FF3131;'><b>[Error]</b></span> {e}"
+            run_on_main(lambda: replace_marker(reply_html))
         threading.Thread(target=worker, daemon=True).start()
 
     # ---------- Tab 5: Reports Explorer ----------
@@ -1492,6 +1752,7 @@ class CehpointScannerApp(QMainWindow):
         self.lbl_reports_path = QLabel(self.output_dir)
         self.lbl_reports_path.setStyleSheet("color: #00F0FF; font-family: Consolas, monospace; font-size: 12px;")
         self.lbl_reports_path.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.lbl_reports_path.setWordWrap(True)
         pcl.addWidget(self.lbl_reports_path, 1)
         btn_open_dir = QPushButton("Open in Explorer")
         btn_open_dir.setProperty("class", "btn-secondary")
@@ -1782,6 +2043,7 @@ class CehpointScannerApp(QMainWindow):
             self.scan_worker.phase_signal.connect(self._update_phase)
             self.scan_worker.detail_signal.connect(self._update_detail)
             self.scan_worker.findings_count_signal.connect(self._update_findings_count)
+            self.scan_worker.new_finding_signal.connect(self._on_new_finding)
             self.scan_worker.completion_signal.connect(self._web_complete)
             self.scan_worker.error_signal.connect(self._scan_failed)
             self.scan_worker.finished.connect(self._scan_finished_cleanup)
@@ -1791,11 +2053,21 @@ class CehpointScannerApp(QMainWindow):
             self.scan_worker.start()
 
     def _stop_scan(self):
+        # Cooperative cancellation: set the worker's stop flag (which the
+        # progress callback propagates onto the orchestrator), then wait
+        # generously for the current phase to finish. Only fall back to a
+        # hard terminate if the cooperative path doesn't return within 8s
+        # — terminate() can corrupt sockets / sqlite handles so it is a
+        # last resort, never the first option.
         if self.scan_worker and self.scan_worker.isRunning():
+            self._append_log("\n[!] Stop requested — waiting for the current phase to finish cleanly...\n")
             self.scan_worker.stop()
-            self.scan_worker.terminate()
-            self.scan_worker.wait(2000)
-            self._append_log("\n[!] Scan stopped by user.\n")
+            if not self.scan_worker.wait(8000):
+                self._append_log("[!] Cooperative stop timed out, forcing termination.\n")
+                self.scan_worker.terminate()
+                self.scan_worker.wait(2000)
+            else:
+                self._append_log("[+] Scan stopped cleanly.\n")
             self._scan_finished_cleanup()
         if self.sast_worker and self.sast_worker.isRunning():
             self.sast_worker.terminate()
@@ -1855,25 +2127,75 @@ class CehpointScannerApp(QMainWindow):
         self.live_title.setText("Web Audit Completed ✔")
         self.live_status.setText("Generating reports…")
         findings = results.get('findings', []) if isinstance(results, dict) else []
-        self.findings_pool = findings
-        self.lbl_stat_findings.setText(f"Findings: {len(findings)}")
-        self._populate_table(findings)
+        # Findings already streamed during the scan; reconcile with final
+        # list so any extra findings discovered between the last
+        # progress_cb tick and run_all() return also show up.
+        seen = {(f.get('type'), f.get('url'), f.get('param'),
+                 (f.get('evidence') or '')[:60]) for f in self.findings_pool}
+        for f in findings:
+            key = (f.get('type'), f.get('url'), f.get('param'),
+                   (f.get('evidence') or '')[:60])
+            if key not in seen:
+                self.findings_pool.append(f)
+                self._append_finding_row(f)
+                seen.add(key)
+        self.lbl_stat_findings.setText(f"Findings: {len(self.findings_pool)}")
 
         # Generate reports in a worker to avoid blocking the UI on PDF
         def gen():
+            html_path = ''
             try:
                 from reporter import generate_reports
-                generate_reports(results, self.output_dir, pdf=self.cb_pdf.isChecked())
+                paths = generate_reports(results, self.output_dir, pdf=self.cb_pdf.isChecked()) or {}
+                html_path = paths.get('html', '')
             except Exception as e:
                 err = str(e)
                 run_on_main(lambda: self._append_log(f"\n[!] Report generation failed: {err}\n"))
             def finish():
-                self._append_log(f"\n[+] Scan completed in {stats.get('elapsed', 0):.1f}s — reports written to {self.output_dir}\n")
+                self._append_log(
+                    f"\n[+] Scan completed in {stats.get('elapsed', 0):.1f}s — reports written to {self.output_dir}\n")
                 self._refresh_reports()
+                self._show_scan_complete_toast(stats, html_path)
                 self.stack.setCurrentIndex(3)
                 self.nav_buttons[3].setChecked(True)
             run_on_main(finish)
         threading.Thread(target=gen, daemon=True).start()
+
+    def _show_scan_complete_toast(self, stats: dict, html_path: str):
+        """Modal toast at the end of a successful scan — gives the user
+        immediate, obvious next actions instead of forcing them to hunt
+        for the report folder."""
+        counts = {'Critical': 0, 'High': 0, 'Medium': 0, 'Low': 0, 'Info': 0}
+        for f in self.findings_pool:
+            sev = f.get('severity', 'Info')
+            if sev in counts:
+                counts[sev] += 1
+        verified = sum(1 for f in self.findings_pool if f.get('verified'))
+        summary = (f"Scan finished in {stats.get('elapsed', 0):.1f}s.\n\n"
+                   f"Total findings: {len(self.findings_pool)} "
+                   f"({verified} verified)\n"
+                   f"  Critical: {counts['Critical']}\n"
+                   f"  High:     {counts['High']}\n"
+                   f"  Medium:   {counts['Medium']}\n"
+                   f"  Low:      {counts['Low']}\n"
+                   f"  Info:     {counts['Info']}\n")
+        box = QMessageBox(self)
+        box.setWindowTitle("Scan complete")
+        box.setIcon(QMessageBox.Information)
+        box.setText(summary)
+        open_btn = box.addButton("Open HTML Report", QMessageBox.AcceptRole) if html_path else None
+        folder_btn = box.addButton("Open Reports Folder", QMessageBox.ActionRole)
+        analyzer_btn = box.addButton("Go to Analyzer", QMessageBox.ActionRole)
+        box.addButton("Close", QMessageBox.RejectRole)
+        box.exec()
+        clicked = box.clickedButton()
+        if open_btn is not None and clicked is open_btn and html_path:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(html_path))
+        elif clicked is folder_btn:
+            open_path_in_explorer(self.output_dir)
+        elif clicked is analyzer_btn:
+            self.stack.setCurrentIndex(3)
+            self.nav_buttons[3].setChecked(True)
 
     def _sast_complete(self, findings, stats):
         if self.timer:
@@ -1908,33 +2230,56 @@ class CehpointScannerApp(QMainWindow):
         self.btn_launch.setEnabled(True)
         self.btn_stop.setVisible(False)
 
+    _SEV_PALETTE = {
+        'Critical': QColor("#FF3131"),
+        'High':     QColor("#FF9900"),
+        'Medium':   QColor("#E2C044"),
+        'Low':      QColor("#39FF14"),
+        'Info':     QColor("#8e8e9a"),
+    }
+
+    def _append_finding_row(self, f: dict):
+        """Insert a single finding into the analyzer table. Safe to call
+        repeatedly during a scan — the dedupe is done by the worker."""
+        row = self.table.rowCount()
+        self.table.insertRow(row)
+
+        sev = f.get('severity', 'Info')
+        sev_item = QTableWidgetItem(sev)
+        sev_item.setForeground(QBrush(self._SEV_PALETTE.get(sev, QColor("#ffffff"))))
+        sev_item.setTextAlignment(Qt.AlignCenter)
+        self.table.setItem(row, 0, sev_item)
+
+        self.table.setItem(row, 1, QTableWidgetItem(f.get('type', '—')))
+        self.table.setItem(row, 2, QTableWidgetItem(f.get('url', '—')))
+
+        verified = bool(f.get('verified', False))
+        stat = QTableWidgetItem("✔ Verified" if verified else "• Unverified")
+        stat.setForeground(QBrush(QColor("#39FF14" if verified else "#8e8e9a")))
+        stat.setTextAlignment(Qt.AlignCenter)
+        self.table.setItem(row, 3, stat)
+
     def _populate_table(self, findings):
         self.table.setRowCount(0)
-        palette = {
-            'Critical': QColor("#FF3131"),
-            'High':     QColor("#FF9900"),
-            'Medium':   QColor("#E2C044"),
-            'Low':      QColor("#39FF14"),
-            'Info':     QColor("#8e8e9a"),
-        }
+        self.findings_pool = []
         for f in findings:
-            row = self.table.rowCount()
-            self.table.insertRow(row)
+            self.findings_pool.append(f)
+            self._append_finding_row(f)
 
-            sev = f.get('severity', 'Info')
-            sev_item = QTableWidgetItem(sev)
-            sev_item.setForeground(QBrush(palette.get(sev, QColor("#ffffff"))))
-            sev_item.setTextAlignment(Qt.AlignCenter)
-            self.table.setItem(row, 0, sev_item)
-
-            self.table.setItem(row, 1, QTableWidgetItem(f.get('type', '—')))
-            self.table.setItem(row, 2, QTableWidgetItem(f.get('url', '—')))
-
-            verified = bool(f.get('verified', False))
-            stat = QTableWidgetItem("✔ Verified" if verified else "• Unverified")
-            stat.setForeground(QBrush(QColor("#39FF14" if verified else "#8e8e9a")))
-            stat.setTextAlignment(Qt.AlignCenter)
-            self.table.setItem(row, 3, stat)
+    @Slot(dict)
+    def _on_new_finding(self, f: dict):
+        """Slot for the scan worker's new_finding_signal — adds a single
+        finding to the analyzer table in real time so a long scan does not
+        look frozen."""
+        try:
+            self.findings_pool.append(f)
+            self._append_finding_row(f)
+            self.lbl_stat_findings.setText(f"Findings: {len(self.findings_pool)}")
+            # Re-apply the current filter so a newly-arriving row that does
+            # not match the user's filter is hidden immediately.
+            self._apply_finding_filter()
+        except Exception:
+            pass
 
 
 # ---------------------------------------------------------------------------

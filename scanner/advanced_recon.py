@@ -250,44 +250,107 @@ class AdvancedRecon:
             'WordPress': ['Do you want to register'],
             'Ghost': ['The thing you were looking for is no longer here'],
         }
+        # CNAME suffixes that indicate the subdomain *points at* a known
+        # third-party service. A 404/NXDOMAIN response from such a target
+        # is high-signal evidence of a dangling takeover candidate.
+        service_cname_suffixes = {
+            'AWS S3':         ['amazonaws.com', 's3-website', '.s3.'],
+            'AWS CloudFront': ['cloudfront.net'],
+            'Azure':          ['azurewebsites.net', 'cloudapp.net', 'trafficmanager.net'],
+            'GitHub Pages':   ['github.io'],
+            'Heroku':         ['herokuapp.com', 'herokussl.com'],
+            'Vercel':         ['vercel.app', 'now.sh'],
+            'Netlify':        ['netlify.app', 'netlify.com'],
+            'Shopify':        ['myshopify.com'],
+            'Fastly':         ['fastly.net'],
+            'Pantheon':       ['pantheonsite.io'],
+            'Ghost':          ['ghost.io'],
+            'Bitbucket':      ['bitbucket.io'],
+            'Surge':          ['surge.sh'],
+            'Tumblr':         ['tumblr.com'],
+            'Unbounce':       ['unbouncepages.com'],
+        }
+
         subdomains = self.certificate_transparency()
         findings = []
+
         def _check(sub):
-            for service, indicators in takeover_fingerprints.items():
-                try:
-                    r = self.session.get(f'http://{sub}', timeout=4, allow_redirects=True)
+            """Fetch the subdomain ONCE, then check every fingerprint
+            against the single response. Previously this function made
+            15 HTTP requests per subdomain and returned None after the
+            first service iteration — both bugs are fixed here."""
+            try:
+                r = self.session.get(f'http://{sub}', timeout=5, allow_redirects=True)
+                body_lower = r.text.lower()
+            except Exception:
+                # If HTTP failed we can still try DNS-only takeover detection
+                r = None
+                body_lower = ''
+
+            # 1. Fingerprint-based detection — most reliable.
+            if r is not None:
+                for service, indicators in takeover_fingerprints.items():
                     for ind in indicators:
-                        if ind.lower() in r.text.lower():
+                        if ind.lower() in body_lower:
                             return {
                                 'type': 'Subdomain Takeover',
                                 'subdomain': sub,
                                 'service': service,
                                 'severity': 'Critical',
+                                'verified': True,
                                 'url': f'http://{sub}',
-                                'evidence': f'{service} takeover: "{ind}" detected',
-                                'remediation': ['Remove DNS CNAME record pointing to external service',
-                                    'Claim the external service resource', 'Use regular health checks for external dependencies'],
+                                'evidence': (f'{service} takeover fingerprint matched: '
+                                             f'"{ind}" detected in HTTP {r.status_code} body'),
+                                'remediation': [
+                                    'Remove the dangling DNS CNAME record',
+                                    'Claim the external service resource so it cannot be hijacked',
+                                    'Add regular health checks for external dependencies',
+                                ],
                             }
-                    if r.status_code == 404:
-                        try:
-                            answers = dns.resolver.resolve(sub, 'CNAME')
-                            for ans in answers:
-                                cname = str(ans.target).rstrip('.')
-                                return {
-                                    'type': 'Subdomain Takeover (Potential)',
-                                    'subdomain': sub,
-                                    'service': cname,
-                                    'severity': 'High',
-                                    'url': f'http://{sub}',
-                                    'evidence': f'HTTP 404 with DNS CNAME to {cname}',
-                                    'remediation': ['Review DNS records for dangling references',
-                                        'Remove unused CNAME records'],
-                                }
-                        except:
-                            pass
-                except:
-                    pass
-                return None
+
+            # 2. CNAME-pointing-to-known-service + 404/NXDOMAIN = high-signal
+            #    even when the body doesn't match a fingerprint.
+            try:
+                answers = dns.resolver.resolve(sub, 'CNAME')
+            except Exception:
+                answers = []
+            for ans in answers:
+                cname = str(ans.target).rstrip('.').lower()
+                for service, suffixes in service_cname_suffixes.items():
+                    if any(s in cname for s in suffixes):
+                        if r is None or r.status_code in (404, 410):
+                            return {
+                                'type': 'Subdomain Takeover (Dangling CNAME)',
+                                'subdomain': sub,
+                                'service': service,
+                                'severity': 'High',
+                                'verified': True,
+                                'url': f'http://{sub}',
+                                'evidence': (f'CNAME -> {cname} ({service}) '
+                                             f'and HTTP {(r.status_code if r else "no response")} — '
+                                             'service appears unclaimed.'),
+                                'remediation': [
+                                    'Reclaim the external resource immediately or remove the CNAME',
+                                    'If the CNAME is intentional, ensure the upstream resource is owned by you',
+                                ],
+                            }
+                        # CNAME points at a service but HTTP is healthy — still
+                        # worth recording at Low severity so a future drift gets
+                        # picked up.
+                        return {
+                            'type': 'Subdomain Takeover (Potential Dangling CNAME)',
+                            'subdomain': sub,
+                            'service': service,
+                            'severity': 'Low',
+                            'verified': False,
+                            'url': f'http://{sub}',
+                            'evidence': f'CNAME -> {cname} ({service}); response healthy ({r.status_code}). Monitor for drift.',
+                            'remediation': [
+                                'Document ownership of the external resource',
+                                'Add monitoring to alert on takeover-fingerprint responses',
+                            ],
+                        }
+            return None
 
         with safe_tpe(max_workers=10) as ex:
             futs = [ex.submit(_check, s) for s in subdomains]

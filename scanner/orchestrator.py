@@ -1,4 +1,4 @@
-import asyncio, json, time, sys
+import asyncio, json, os, time, sys
 from datetime import datetime
 from urllib.parse import urlparse
 from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError
@@ -49,7 +49,8 @@ class ScanOrchestrator:
                  use_ai: bool = True, cookie: str = None, auth_header: str = None,
                  validate: bool = False, headless: bool = False,
                  proxy: str = None, scope: list = None, exclude: list = None,
-                 rate_limit: float = 0.0, scan_id: str = None):
+                 rate_limit: float = 0.0, scan_id: str = None,
+                 wordlist_path: str = None):
         self.target_url = validate_url(target_url)
         self.deep_scan = deep_scan
         self.methodology = methodology.lower()
@@ -66,6 +67,9 @@ class ScanOrchestrator:
         self.exclude_patterns = list(exclude or [])
         self.rate_limit = rate_limit
         self.scan_id = scan_id
+        self.wordlist_path = wordlist_path
+        # Lazy-load to keep memory low if a huge SecLists file is supplied.
+        self._wordlist_cache: list | None = None
         self.all_findings = []
         self.crawl_results = {'pages': [], 'forms': [], 'endpoints': set(), 'js_files': []}
         self.recon_data = {}
@@ -250,6 +254,12 @@ class ScanOrchestrator:
 
         self._run_phase('ai_analysis', self._phase_ai, progress_callback)
 
+        # Evidence capture — raw HTTP request/response transcripts and
+        # (in deep mode) Playwright screenshots for the top findings.
+        # This is what turns a scanner report into something a developer
+        # can reproduce without re-running the scanner.
+        self._run_phase('evidence_capture', self._phase_evidence_capture, progress_callback)
+
         # Post-scan AI triage: false-positive flagging, severity adjustments,
         # multi-vulnerability attack-chain construction. Falls back to a
         # deterministic duplicate-collapse when the LLM is unavailable.
@@ -323,6 +333,18 @@ class ScanOrchestrator:
             return None
 
     def _run_phase(self, name, func, progress_callback=None):
+        # Cooperative cancellation — the GUI sets `_gui_stop = True` on this
+        # orchestrator instance when the user clicks Stop Scan. We honour it
+        # at every phase boundary so a long deep scan can be aborted cleanly
+        # (without QThread.terminate(), which can corrupt sessions + DBs).
+        if getattr(self, '_gui_stop', False):
+            self.live_phase_progress[name] = 'skipped'
+            if progress_callback:
+                try:
+                    progress_callback(name, 'error', 'cancelled')
+                except Exception:
+                    pass
+            return None
         try:
             self.live_detail = f'Starting {name.replace("_"," ").title()}...'
             self.live_phase_progress[name] = 'running'
@@ -941,6 +963,41 @@ class ScanOrchestrator:
             self.live_detail = f'Stored-XSS phase issue: {str(e)[:60]}'
             return []
 
+    def _phase_evidence_capture(self) -> dict:
+        """Attach raw HTTP request/response transcripts and (in deep mode)
+        Playwright screenshots to the top findings. This is what turns
+        a scanner output into a HackerOne-ready submission."""
+        try:
+            from scanner.evidence_capture import enrich
+            session = self.infrastructure.get_session()
+            user_forced = os.environ.get('CEHPOINT_SCREENSHOTS') == '1'
+            chromium_ok = bool(self.headless_browser
+                               and getattr(self.headless_browser, 'available', False))
+            do_screenshots = chromium_ok and (self.deep_scan or user_forced)
+            cap = 80 if self.deep_scan else 25
+
+            def on_progress(done, total):
+                self.live_detail = f'Capturing evidence ({done}/{total}) — raw HTTP + screenshots...'
+
+            self.live_detail = (
+                f'Capturing evidence for top {cap} findings '
+                f'({"with" if do_screenshots else "without"} screenshots)...'
+            )
+            enrich(
+                self.all_findings,
+                output_dir=os.getenv('CEHPOINT_OUTPUT_DIR', os.path.join(os.getcwd(), 'reports')),
+                session=session,
+                do_screenshots=do_screenshots,
+                max_findings=cap,
+                progress_cb=on_progress,
+            )
+            n = sum(1 for f in self.all_findings if isinstance(f, dict) and f.get('raw_request'))
+            self.live_last_finding = f'Evidence attached to {n} findings'
+            return {'enriched': n}
+        except Exception as e:
+            self.live_detail = f'Evidence capture issue: {str(e)[:60]}'
+            return {}
+
     def _phase_ai_triage(self) -> dict:
         """AI false-positive triage + attack-chain construction over the final findings."""
         self.live_detail = 'AI triage: flagging false positives and constructing attack chains...'
@@ -1108,7 +1165,26 @@ class ScanOrchestrator:
     def _phase_fuzzing(self) -> list:
         self.live_detail = 'Directory/endpoint fuzzing...'
         fuzzer = Fuzzer(self.target_url, timeout=self.timeout)
-        data = fuzzer.full_fuzz()
+        # Load user-supplied wordlist once and pass it through. Lines that
+        # are blank or start with '#' are dropped. Anything that succeeds
+        # in being utf-8 read becomes a candidate path.
+        wordlist = None
+        if self.wordlist_path:
+            if self._wordlist_cache is None:
+                try:
+                    with open(self.wordlist_path, 'r', encoding='utf-8', errors='replace') as fh:
+                        self._wordlist_cache = [
+                            ln.strip() for ln in fh
+                            if ln.strip() and not ln.strip().startswith('#')
+                        ]
+                    self.live_detail = (f'Loaded {len(self._wordlist_cache)} entries from '
+                                        f'custom wordlist: {self.wordlist_path}')
+                except Exception as e:
+                    self.live_detail = f'Wordlist load failed: {e}; falling back to built-in list'
+                    self._wordlist_cache = []
+            if self._wordlist_cache:
+                wordlist = self._wordlist_cache
+        data = fuzzer.full_fuzz(wordlist=wordlist) if wordlist else fuzzer.full_fuzz()
         self.fuzzer_data = data
 
         for f in data.get('directories', []):

@@ -238,11 +238,110 @@ class WebCrawler:
                     if t.exception():
                         pass
 
+        # ── SPA fallback ───────────────────────────────────────────────
+        # If the async HTTP crawler found <= 3 pages with a body that looks
+        # like a hollow client-rendered shell (React/Vue/Angular boot div
+        # with no inline links), it means we're scanning an SPA. Spin up
+        # Playwright once, render the target, and harvest the post-JS
+        # links / forms / endpoints so the rest of the pipeline has a
+        # real surface to attack instead of an empty <div id="app"></div>.
+        try:
+            await self._spa_fallback_if_needed()
+        except Exception:
+            pass
+
         # Convert sets -> lists where downstream code expects iterability
         self.results['endpoints'] = sorted(self.results['endpoints'])
         self.results['external_links'] = sorted(self.results['external_links'])
         self.results['js_files'] = sorted(self.results['js_files'])
         return self.results
+
+    async def _spa_fallback_if_needed(self):
+        """Detect SPA shells (React/Vue/Angular) and re-crawl via a real
+        browser so dynamically-injected links/forms become visible to the
+        scanner. Bails out cleanly if Playwright isn't installed."""
+        pages = self.results.get('pages', [])
+        endpoints = self.results.get('endpoints') or set()
+        # Heuristic: very few pages AND very few endpoints AND the seed
+        # body looks like a JS shell.
+        if len(pages) > 4 and len(endpoints) > 8:
+            return
+        seed_body = ''
+        for p in pages:
+            if p.get('url', '').rstrip('/') == self.target_url.rstrip('/'):
+                seed_body = p.get('content', '') or p.get('html', '') or ''
+                break
+        if not seed_body:
+            return
+        spa_markers = (
+            '<div id="app"', '<div id="root"',
+            'window.__NUXT__', 'window.__NEXT_DATA__',
+            'data-reactroot', 'ng-version',
+            '/_next/', '/static/js/main.', '/assets/index-',
+        )
+        if not any(m in seed_body for m in spa_markers):
+            return
+
+        try:
+            from playwright.async_api import async_playwright
+        except Exception:
+            return
+
+        discovered_links: set = set()
+        discovered_endpoints: set = set()
+
+        async with async_playwright() as p:
+            try:
+                browser = await p.chromium.launch(
+                    headless=True,
+                    args=['--no-sandbox', '--ignore-certificate-errors'])
+            except Exception:
+                return
+            try:
+                ctx = await browser.new_context(
+                    ignore_https_errors=True,
+                    user_agent='Mozilla/5.0 (Cehpoint Scanner; SPA-fallback)',
+                    viewport={'width': 1280, 'height': 800},
+                )
+                # Capture every XHR/fetch the SPA fires — these are the API
+                # endpoints a static crawler can never see.
+                def _on_request(req):
+                    try:
+                        u = req.url
+                        if u.startswith(('http://', 'https://')) and self.domain in u:
+                            discovered_endpoints.add(u)
+                    except Exception:
+                        pass
+                ctx.on('request', _on_request)
+                page = await ctx.new_page()
+                try:
+                    await page.goto(self.target_url, wait_until='networkidle',
+                                    timeout=20000)
+                    # Allow client-side router to flush a tick
+                    await page.wait_for_timeout(1500)
+                    anchors = await page.eval_on_selector_all(
+                        'a[href]', 'els => els.map(e => e.href)')
+                    for a in anchors or []:
+                        if self.domain in a:
+                            discovered_links.add(a)
+                except Exception:
+                    pass
+            finally:
+                await browser.close()
+
+        # Merge into results
+        if discovered_links:
+            seen = {p.get('url') for p in pages}
+            for link in list(discovered_links)[:50]:
+                if link not in seen:
+                    self.results['pages'].append({
+                        'url': link, 'status': 200,
+                        'title': '(SPA-discovered route)',
+                        'depth': 1, 'content': '', 'forms': [],
+                    })
+        if discovered_endpoints:
+            for ep in discovered_endpoints:
+                self.results['endpoints'].add(ep)
 
     # ------------------------------------------------------------------
     # Per-page fetch

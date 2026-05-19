@@ -75,6 +75,21 @@ def main():
     parser.add_argument('--sbom', action='store_true', help='Generate CycloneDX SBOM for dependencies')
     args = parser.parse_args()
 
+    # Forward --oast-server (if any) into the env so OASTClient picks it up.
+    if getattr(args, 'oast_server', None):
+        os.environ['OAST_SERVER'] = args.oast_server
+
+    # --screenshots toggles screenshot capture in the orchestrator's
+    # evidence_capture phase. The phase already auto-enables for deep
+    # scans; this flag lets users force-enable on a quick scan too.
+    if getattr(args, 'screenshots', False):
+        os.environ['CEHPOINT_SCREENSHOTS'] = '1'
+
+    # Output dir is needed by the evidence_capture phase to know where to
+    # drop screenshot PNGs.
+    if args.output:
+        os.environ['CEHPOINT_OUTPUT_DIR'] = os.path.abspath(args.output)
+
     if args.guide:
         show_guide()
         return
@@ -151,7 +166,8 @@ def main():
                                       validate=args.validate, headless=args.headless,
                                       proxy=args.proxy, username=args.username, password=args.password,
                                       scope=args.scope, exclude=args.exclude,
-                                      rate_limit=args.rate_limit, scan_id=args.scan_id)
+                                      rate_limit=args.rate_limit, scan_id=args.scan_id,
+                                      wordlist_path=getattr(args, 'wordlist', None))
         show_results_summary(results, status)
         generate_reports(results, out, pdf=args.pdf)
         scan_source_code(args.source, out)
@@ -164,7 +180,8 @@ def main():
                                       validate=args.validate, headless=args.headless,
                                       proxy=args.proxy, username=args.username, password=args.password,
                                       scope=args.scope, exclude=args.exclude,
-                                      rate_limit=args.rate_limit, scan_id=args.scan_id)
+                                      rate_limit=args.rate_limit, scan_id=args.scan_id,
+                                      wordlist_path=getattr(args, 'wordlist', None))
         show_results_summary(results, status)
         generate_reports(results, out, pdf=args.pdf)
 
