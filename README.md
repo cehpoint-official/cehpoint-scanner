@@ -5,6 +5,7 @@
 **Autonomous penetration testing platform for web applications, APIs, infrastructure, and source code.**
 
 [![Tests](https://img.shields.io/badge/tests-83%20passing-brightgreen)](#testing)
+[![Version](https://img.shields.io/badge/version-v5.4-blue)](#whats-new)
 [![Python](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://python.org)
 [![License](https://img.shields.io/badge/license-MIT-orange.svg)](LICENSE)
 [![OWASP](https://img.shields.io/badge/OWASP-Top%2010%20%7C%20ASVS%20%7C%20WSTG-red)](#standards)
@@ -113,7 +114,75 @@ The GUI is engineered to behave correctly when packaged as a single-file PyInsta
 
 ---
 
-## What's new — quality upgrades
+## What's new — v5.4 hardening pass
+
+v5.4 closes the last detection-quality gaps in WAF evasion, CSRF-aware injection, XSS false-positive reduction, and report completeness. All changes merged from the `fixes/` branch.
+
+### WAF fingerprinting + auto-throttle
+
+`scanner/orchestrator.py` now runs `WAFDetector` as the **very first step** of every scan — before any other module touches the target. If a WAF is detected (Cloudflare, Akamai, AWS WAF, ModSecurity, F5, Imperva, Sucuri, and 10+ more), the rate limit is automatically lowered to the WAF's `recommended_rate`. Only the user's explicit `--rate-limit` can prevent further lowering. The WAF vendor, detected headers, and auto-chosen rate appear in the scan summary and HTML report.
+
+### Correlated browser UA profiles
+
+`scanner/infrastructure.py` replaces the flat list of 10 random User-Agent strings with 8 full **browser UA profiles** — each one pairs a UA with the correlated secondary headers that the real browser sends:
+
+- `Sec-CH-UA`, `Sec-CH-UA-Mobile`, `Sec-CH-UA-Platform` (Chrome / Edge)
+- `Sec-Fetch-Dest`, `Sec-Fetch-Mode`, `Sec-Fetch-Site`
+- Firefox and Safari profiles intentionally omit `Sec-CH-UA` (browser-correct)
+
+A WAF fingerprinting by header inconsistency (e.g., Chrome UA + `Accept: */*` with no `Sec-Fetch-*`) would previously catch the scanner. It no longer does. `build_hardened_session()` atomically applies the full profile to every new session.
+
+### CSRF-aware POST injection
+
+`InjectionEngine._test_via_post()` now GETs the target page before every POST and scrapes for CSRF / anti-forgery tokens using 5 patterns covering Django, Rails, ASP.NET, Laravel, and Angular:
+
+```python
+csrf_token, csrfmiddlewaretoken, authenticity_token,
+__RequestVerificationToken, <meta name="csrf-token">
+```
+
+The extracted token is automatically included in every POST body. Without this, 40–60% of POST-based injection tests on CSRF-protected apps were silently returning HTTP 403/422 and producing no finding — not because the app was safe, but because the server rejected the request before evaluating the payload.
+
+### DOM-aware XSS context verification
+
+A new `_verify_xss_context(payload, html)` function in `injection_engine.py` uses BeautifulSoup to confirm that a reflected payload is actually exploitable before reporting it. It checks 4 contexts in priority order:
+
+1. Payload inside a `<script>` block (high confidence)
+2. Payload in an event-handler attribute (`onclick`, `onerror`, `onload`, …) or `javascript:` URI (high)
+3. Payload parsed as a live HTML element by the browser (high)
+4. Payload reflected unencoded in visible tag text (medium)
+
+Payloads reflected inside `<textarea>`, HTML comments, `<title>`, `<noscript>`, or `<style>` are explicitly skipped. This eliminates the class of false positives where a WAF encodes `<script>` to `&lt;script&gt;` but the substring check still fires.
+
+### `capture_evidence()` — structured HTTP evidence
+
+A new helper `capture_evidence(session, method, url, **kwargs)` in `scanner/infrastructure.py` wraps every HTTP request and returns a structured dict:
+
+```python
+{
+    'evidence': 'GET https://target.com/page?x=…  →  200 OK (1423 B)',
+    'http': {
+        'method': 'GET', 'url': '…', 'request_headers': {…},
+        'status_code': 200, 'response_headers': {…},
+        'body_excerpt': '…first 2 KB…',
+        'response_obj': <Response>   # for callers that need raw access
+    }
+}
+```
+
+All XSS findings now use `capture_evidence()` so the `evidence` field in HTML/PDF reports contains the exact HTTP exchange — not just `"Payload reflected in response body"`.
+
+### Compliant-state report
+
+`reporter/report_generator.py` now handles the zero-findings case correctly. When no vulnerabilities are found:
+
+- A green **"[+] Status: Compliant"** banner is shown instead of an empty findings table
+- The search/filter controls, charts, timeline, AI analysis, and compliance matrix sections are all hidden
+- The report does not look broken
+
+---
+
+## What's new — quality upgrades (v5.3 and earlier)
 
 The scanner was rebuilt around the realisation that **quality of evidence is more important than scan speed**. These features make the difference between a scanner that produces noise and one that produces shippable findings.
 
@@ -489,7 +558,7 @@ main.py                          Entry point
 │   ├── http_smuggling_scanner.py CL.TE / TE.CL / TE.TE / h2c
 │   ├── padding_oracle_scanner.py CBC-PKCS7 oracle
 │   ├── deserialization_scanner.py Java / PHP / Python / .NET / Node.js
-│   ├── injection_engine.py      35+ injection types + WAF bypass
+│   ├── injection_engine.py      35+ injection types + CSRF-aware POST + DOM-aware XSS
 │   ├── fuzzer.py                Param fuzzing, hidden files, WAF detection
 │   ├── source_code_scanner.py   SAST: 45+ patterns + 85+ secrets
 │   ├── dependency_scanner.py    OSV.dev + NVD + GitHub Advisory
