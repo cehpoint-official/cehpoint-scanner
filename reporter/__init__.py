@@ -10,6 +10,11 @@ from reporter.sarif_exporter import SARIFExporter
 
 def _generate_pdf(html_path, output_path):
     try:
+        import sys, asyncio
+        # On Windows, asyncio may use SelectorEventLoop (which cannot spawn subprocesses).
+        # Playwright requires ProactorEventLoop to launch Chromium. Force it before import.
+        if sys.platform == 'win32':
+            asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
         from playwright.sync_api import sync_playwright
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True)
@@ -22,6 +27,7 @@ def _generate_pdf(html_path, output_path):
     except Exception as e:
         print(f'[!] PDF generation failed: {e}')
         return None
+
 
 
 def _generate_csv(findings):
@@ -87,7 +93,13 @@ def generate_reports(results, output_dir=None, pdf=False):
 
     pdf_path = None
     if pdf:
-        pdf_path = os.path.join(out, f'security_report_{ts}.pdf')
+        # --pdf with no argument → pdf=True (use default timestamped name)
+        # --pdf report.pdf       → pdf='report.pdf' (use custom path)
+        if isinstance(pdf, str):
+            # If user gave an absolute path, use it; otherwise place inside output dir
+            pdf_path = pdf if os.path.isabs(pdf) else os.path.join(out, pdf)
+        else:
+            pdf_path = os.path.join(out, f'security_report_{ts}.pdf')
         pdf_path = _generate_pdf(html_path, pdf_path)
 
     if RICH_AVAIL:

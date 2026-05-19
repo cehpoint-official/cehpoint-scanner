@@ -2,7 +2,82 @@ import requests, re, time, json, random, string
 from urllib.parse import urljoin, quote, urlparse
 from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError
 from typing import Optional
-from scanner.infrastructure import build_hardened_session
+from scanner.infrastructure import build_hardened_session, capture_evidence
+from bs4 import BeautifulSoup
+
+def _verify_xss_context(payload: str, html: str) -> dict | None:
+    """Parse *html* with BeautifulSoup and decide whether *payload* is reflected
+    in an executable DOM context.
+
+    Returns a dict with ``context`` (str) and ``confidence`` ('high'/'medium')
+    if the payload is in an exploitable position, or ``None`` to skip.
+    """
+    if payload not in html:
+        return None
+
+    # Fast reject: HTML-encoded payload (browser won't execute)
+    escaped = payload.replace('<', '&lt;').replace('>', '&gt;')
+    if escaped in html and payload not in html.replace(escaped, ''):
+        return None
+
+    try:
+        from bs4 import BeautifulSoup, Comment
+        soup = BeautifulSoup(html, 'html.parser')
+    except Exception:
+        # BeautifulSoup parse failure — fall back to basic string check
+        if payload in html:
+            return {'context': 'unknown (parse error)', 'confidence': 'medium'}
+        return None
+
+    # 1. Payload inside a <script> block as text
+    for script in soup.find_all('script'):
+        if script.text and payload in script.text:
+            return {'context': 'script block', 'confidence': 'high'}
+
+    # 2. Payload in an event-handler or URI attribute
+    event_attrs = {
+        'onclick', 'onerror', 'onload', 'onmouseover', 'onfocus', 'onblur',
+        'onchange', 'onsubmit', 'oninput', 'onkeydown', 'onkeyup',
+        'onmouseenter', 'onmouseleave', 'ontoggle', 'onstart',
+    }
+    for tag in soup.find_all(True):
+        for attr, val in (tag.attrs or {}).items():
+            if attr.lower() in event_attrs and isinstance(val, str) and payload in val:
+                return {'context': f'event handler ({attr})', 'confidence': 'high'}
+        for attr in ('href', 'src', 'action', 'formaction', 'data'):
+            val = tag.attrs.get(attr, '') if tag.attrs else ''
+            if isinstance(val, str) and 'javascript:' in val.lower() and payload in val:
+                return {'context': f'{attr} (javascript: URI)', 'confidence': 'high'}
+
+    # 3. Payload parsed as active HTML elements
+    # If the payload contains HTML tags, and it was successfully injected,
+    # BS4 will parse it into elements, so the raw payload string WON'T exist in any single text node.
+    # If it DOES exist entirely in a text node, it means it was neutralized (e.g. inside <textarea> or comment).
+    if '<' in payload and '>' in payload:
+        in_safe_context = False
+        for text_node in soup.find_all(string=True):
+            if payload in text_node:
+                parent = text_node.parent
+                if isinstance(text_node, Comment):
+                    in_safe_context = True
+                elif parent and parent.name in ['textarea', 'title', 'noscript', 'xmp', 'style', 'iframe']:
+                    in_safe_context = True
+                else:
+                    # It's in a normal text node but not parsed as HTML. Browser implicitly encoded it or it's inert.
+                    in_safe_context = True
+        
+        if not in_safe_context:
+            return {'context': 'parsed as HTML element', 'confidence': 'high'}
+
+    # 4. Payload reflected unencoded in visible tag text (for payloads without tags)
+    if '<' not in payload:
+        for text_node in soup.find_all(string=True):
+            if payload in text_node:
+                parent = text_node.parent
+                if not isinstance(text_node, Comment) and parent and parent.name not in ['textarea', 'title', 'noscript', 'xmp', 'style', 'script']:
+                    return {'context': 'tag text body', 'confidence': 'medium'}
+
+    return None
 
 
 class InjectionEngine:
@@ -17,11 +92,21 @@ class InjectionEngine:
         return f"{base}?{param}={quote(payload)}"
 
     def _test_via_post(self, url, param, payload, data_key='data'):
+        """POST *payload* into *param* at *url*.
+
+        Fetches the page first to extract any CSRF/anti-forgery token and
+        includes it in the POST body so the server doesn't reject the request
+        before it can evaluate the payload.
+        """
         try:
             base = url.split('?')[0] if '?' in url else url
-            resp = self.session.post(base, data={param: payload}, timeout=self.timeout, verify=False)
+            field_name, token = self._fetch_csrf_token(base)
+            post_data = {param: payload}
+            if field_name and token:
+                post_data[field_name] = token
+            resp = self.session.post(base, data=post_data, timeout=self.timeout, verify=False)
             return resp
-        except:
+        except Exception:
             return None
 
     def _check_post_params(self, url) -> list:
@@ -33,6 +118,30 @@ class InjectionEngine:
                     candidates.append(pair.split('=', 1)[0])
         candidates.extend(['id', 'q', 's', 'search', 'page', 'file', 'url', 'name', 'user', 'cmd', 'host', 'template', 'view', 'data', 'json', 'xml'])
         return list(set(candidates))[:8]
+
+    # CSRF token extraction patterns — same set as form_authenticator.py
+    _CSRF_PATTERNS = [
+        re.compile(r'<input[^>]*name=["\']'  r'(csrf_token|_token|csrfmiddlewaretoken|authenticity_token|__RequestVerificationToken)'  r'["\'][^>]*value=["\']([^"\']+)["\']', re.I),
+        re.compile(r'<meta[^>]*name=["\']csrf-token["\'][^>]*content=["\']([^"\']+)["\']', re.I),
+        re.compile(r'<input[^>]*name=["\']csrf["\'][^>]*value=["\']([^"\']+)["\']', re.I),
+    ]
+
+    def _fetch_csrf_token(self, url: str) -> tuple:
+        """GET *url* and return (field_name, token_value) or (None, None)."""
+        try:
+            r = self.session.get(url, timeout=self.timeout, verify=False)
+            html = r.text
+            for pat in self._CSRF_PATTERNS:
+                m = pat.search(html)
+                if m:
+                    groups = m.groups()
+                    # patterns with 2 groups: (field_name, value); with 1 group: just value
+                    if len(groups) == 2:
+                        return groups[0], groups[1]
+                    return 'csrf_token', groups[0]
+        except Exception:
+            pass
+        return None, None
 
     def test_sql_injection(self, url: str, params: list) -> list:
         findings = []
@@ -271,32 +380,31 @@ class InjectionEngine:
             for xss in xss_payloads:
                 try:
                     test_url = f"{base}?{param}={quote(xss['payload'])}"
-                    resp = self.session.get(test_url, timeout=self.timeout, verify=False)
-                    if xss['payload'] in resp.text and resp.status_code == 200:
-                        # Check if payload is HTML-encoded (not exploitable)
-                        escaped = xss['payload'].replace('<', '&lt;').replace('>', '&gt;')
-                        if escaped in resp.text:
-                            continue  # HTML-encoded, skip
+                    result = capture_evidence(self.session, 'GET', test_url, timeout=self.timeout)
+                    resp = result['http']['response_obj']
+                    if not resp or resp.status_code != 200:
+                        continue
 
-                        # Check Content-Type — JSON/XML responses don't execute scripts
-                        content_type = resp.headers.get('Content-Type', '').lower()
-                        if any(ct in content_type for ct in ['application/json', 'application/xml', 'text/plain']):
-                            continue  # Non-HTML context, skip
+                    ctx = _verify_xss_context(xss['payload'], resp.text)
+                    if ctx is None:
+                        continue
 
-                        # Check if inside HTML comment
-                        if f'<!--{xss["payload"]}' in resp.text or f'{xss["payload"]}-->' in resp.text:
-                            continue  # Inside comment, skip
+                    # Non-HTML content types cannot execute scripts
+                    content_type = resp.headers.get('Content-Type', '').lower()
+                    if any(ct in content_type for ct in ['application/json', 'application/xml', 'text/plain']):
+                        continue
 
-                        param_findings.append({
-                            'type': f'Reflected XSS ({xss["type"]})',
-                            'param': param,
-                            'payload': xss['payload'],
-                            'url': test_url,
-                            'evidence': f'Payload reflected unencoded in HTML context',
-                            'confidence': 'high',
-                        })
-                        break
-                except:
+                    param_findings.append({
+                        'type': f'Reflected XSS ({xss["type"]})',
+                        'param': param,
+                        'payload': xss['payload'],
+                        'url': test_url,
+                        'evidence': f'{result["evidence"]} | Context: {ctx["context"]}',
+                        'http_evidence': result['http'],
+                        'confidence': ctx['confidence'],
+                    })
+                    break
+                except Exception:
                     continue
 
             if not param_findings:

@@ -93,8 +93,8 @@ REPO:  {BRAND['repo']}
                         help='List available AI models')
     parser.add_argument('--sarif', action='store_true',
                         help='Generate SARIF output for CI/CD')
-    parser.add_argument('--pdf', action='store_true',
-                        help='Generate PDF report')
+    parser.add_argument('--pdf', nargs='?', const=True, default=False,
+                        help='Generate PDF report. Optionally pass a filename: --pdf report.pdf')
     parser.add_argument('--combined', action='store_true',
                         help='Web + source code audit together')
     parser.add_argument('--validate', action=argparse.BooleanOptionalAction, default=True,
