@@ -113,9 +113,6 @@ def scan_target_rich(target_url, use_ai, deep_scan, output_dir, methodology,
             start = time.time()
             while scan_thread.is_alive():
                 live.update(render_live())
-                if time.time() - start > 600:
-                    console.print('\n[red]Scan watchdog timeout (10 min)[/]')
-                    break
                 time.sleep(0.25)
             if isinstance(scan_results[0], Exception):
                 console.print(f'\n[red]Scan thread error: {scan_results[0]}[/]')
