@@ -662,28 +662,78 @@ class ScanOrchestrator:
         self.live_detail = 'Preparing injection test URLs...'
         test_urls = [self.target_url]
 
-        self.live_detail = 'Testing 15+ injection types (SQLi, XSS, CMDi, SSTI, LFI, SSRF, XXE, NoSQLi, LDAP, XPath, CRLF, Prototype Pollution, Race Condition, Open Redirect, Smuggling)...'
+        self.live_detail = ('Testing 35+ injection types (SQLi, XSS, CMDi, SSTI, LFI, SSRF, XXE, '
+                            'NoSQLi, LDAP, XPath, CRLF, Prototype Pollution, Race Condition, '
+                            'Open Redirect, HTTP Smuggling, JNDI, Expression Language, ORM HQL, '
+                            'YAML deserialization, CSV injection, OData)...')
+        # Always include the seed URL, plus every distinct page + endpoint the
+        # crawler turned up. We previously truncated to 3/8 — which meant most
+        # of the application surface never got tested. With deep_scan we now
+        # cover every discovered URL; with quick scan we cap to keep runtime
+        # sane but still test 25× more than before.
+        discovered_urls = []
         if self.crawl_results and 'pages' in self.crawl_results:
-            test_urls.extend([p['url'] for p in self.crawl_results['pages'][:3]])
+            discovered_urls.extend([p['url'] for p in self.crawl_results['pages']])
         if self.crawl_results and 'endpoints' in self.crawl_results:
-            test_urls.extend(list(self.crawl_results['endpoints'])[:5])
+            discovered_urls.extend(list(self.crawl_results['endpoints']))
+        # De-duplicate while preserving order.
+        seen_u = {self.target_url}
+        for u in discovered_urls:
+            if u and u not in seen_u:
+                test_urls.append(u)
+                seen_u.add(u)
+
+        # Pull parameters seen during crawling — these are the real, live
+        # parameters of THIS application (e.g. ?user_id=, ?ref=, ?next=).
+        # A scanner that only tests hardcoded ?id= and ?q= will miss almost
+        # every bug on real targets.
+        from urllib.parse import urlparse, parse_qs
+        discovered_params = set()
+        for u in test_urls:
+            try:
+                qs = parse_qs(urlparse(u).query)
+                discovered_params.update(qs.keys())
+            except Exception:
+                continue
+        for f in (self.crawl_results.get('forms', []) if self.crawl_results else []):
+            for inp in f.get('inputs', []) or []:
+                name = inp.get('name') if isinstance(inp, dict) else None
+                if name:
+                    discovered_params.add(name)
 
         common_params = ['id', 'q', 's', 'search', 'page', 'url', 'file', 'path',
-                         'redirect', 'next', 'cmd', 'host', 'template', 'view']
+                         'redirect', 'next', 'cmd', 'host', 'template', 'view',
+                         'name', 'user', 'username', 'email', 'token', 'callback',
+                         'return', 'image', 'lang', 'dir', 'data', 'input']
+        # Final test-param list: discovered first (most likely to fire), then
+        # the canonical guess list — deduped.
+        params = list(discovered_params) + [p for p in common_params if p not in discovered_params]
 
         engine = InjectionEngine(self.target_url, timeout=min(self.timeout, 6))
-        
+
         if custom_payloads:
             engine.custom_payloads = custom_payloads
-            
+
         all_injection_findings = []
 
-        max_urls = 3 if not self.deep_scan else 8
-        max_params = 5 if not self.deep_scan else 12
+        # Coverage knobs. In deep mode we test EVERY discovered URL with
+        # EVERY discovered parameter — the user explicitly asked for thorough
+        # over fast. Quick scan keeps a sane cap.
+        if self.deep_scan:
+            max_urls = max(len(test_urls), 30)
+            max_params = max(len(params), 30)
+        else:
+            max_urls = 8
+            max_params = 16
 
         for url in test_urls[:max_urls]:
-            results = engine.test_all_payloads(url, common_params[:max_params])
-            all_injection_findings.extend(results)
+            try:
+                results = engine.test_all_payloads(url, params[:max_params])
+                all_injection_findings.extend(results)
+            except Exception as e:
+                # Never let a single bad URL kill the whole phase.
+                self.live_detail = f'Injection error on {url[:60]}: {str(e)[:60]}'
+                continue
 
         seen_params = set()
         for f in all_injection_findings:

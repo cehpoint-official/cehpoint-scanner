@@ -34,22 +34,34 @@ The tool is **deterministic by default**. AI is used to *prioritise and explain*
 
 ```bash
 # 1. Clone
-git clone https://github.com/colourfulhacker/cehpoint-security-scanner.git
-cd cehpoint-security-scanner
+git clone https://github.com/cehpoint-official/cehpoint-scanner.git
+cd cehpoint-scanner
 
 # 2. First run — auto-installs all Python deps + Playwright Chromium
 python main.py https://target.example.com
-
-# Windows users can just double-click run.bat — it installs everything and gives you a menu.
 ```
+
+### Zero-friction Windows experience (just double-click)
+
+`run.bat` is now a complete first-time-launch flow. Double-click it from Explorer:
+
+1. **Checks Python** (3.9+) and the path.
+2. **Auto-installs every Python dependency** if missing (`requirements.txt`).
+3. **Installs Playwright's Chromium** if missing (~150 MB, one-time).
+4. **Creates `.env` if missing** and **inline-prompts for your OpenRouter API key** — paste once, never asked again.
+5. **Live-verifies the AI link** with a real `/chat/completions` request and a 5-model fallback chain, so you find out *immediately* if the key is wrong, expired, rate-limited, or blocked — not 90% into a scan.
+6. Drops you into the **Main Menu** with 9 ready-to-run audit profiles (Full / Deep / Kitchen Sink / Quick / Authenticated / SAST / Combined / CI-CD / SBOM), plus shortcuts to the Desktop GUI, interactive CLI menu, and an "Re-enter API key" option.
+
+The `[3] Kitchen Sink` profile is the answer to "I don't care about speed, I want every bug you can find" — it runs every methodology (OWASP, ASVS, WSTG, NIST, PTES, OSSTMM), every injection family (35+), active exploit validation, the verifier recheck pass, Playwright DOM + Stored XSS, AI triage, the SBOM generator, and ships **HTML + JSON + JSONL + SARIF + CSV + DOCX + PDF** at the end.
 
 The first run will:
 1. Verify Python ≥ 3.9
 2. Install Python dependencies from `requirements.txt`
 3. Install Playwright's Chromium browser engine (~150 MB, one-time)
 4. Create a `.env` scaffold for an optional OpenRouter API key (for AI analysis)
-5. Prompt for written-authorization confirmation
-6. Begin the audit
+5. **Inline-prompt for the OpenRouter API key and live-verify it against OpenRouter**
+6. Prompt for written-authorization confirmation
+7. Begin the audit
 
 ---
 

@@ -636,20 +636,26 @@
       <div class="card">
         <div class="card-title">&#x1F4E6; Installation</div>
         <pre><code># Clone the repository
-git clone https://github.com/colourfulhacker/cehpoint-scanner.git
+git clone https://github.com/cehpoint-official/cehpoint-scanner.git
 cd cehpoint-scanner
-
-# (Optional) Create virtual environment
-python -m venv venv
-.\venv\Scripts\activate
-
-# Configure API key (optional, for AI features)
-# Edit .env file:
-OPENROUTER_API_KEY=sk-or-v1-your-key-here
 
 # Run — dependencies auto-install on first use!
 python main.py https://target.com</code></pre>
         <p><strong>No manual <code>pip install</code> needed.</strong> The tool auto-checks and installs missing dependencies on every run. For <code>--headless</code>, Playwright and Chromium auto-install on first use as well.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-title">&#128187; Zero-friction Windows experience &mdash; just double-click <code>run.bat</code></div>
+        <p>The launcher script is a complete first-time-launch flow:</p>
+        <ol>
+          <li><strong>Checks Python 3.9+</strong> and reports the version.</li>
+          <li><strong>Auto-installs every Python dependency</strong> if missing (<code>requirements.txt</code>).</li>
+          <li><strong>Installs Playwright's Chromium</strong> if missing (~150 MB, one-time).</li>
+          <li><strong>Creates <code>.env</code> if missing</strong> and <strong>inline-prompts for your OpenRouter API key</strong> &mdash; paste once, never asked again. The "[A] Re-enter API key" menu option exists for rotation.</li>
+          <li><strong>Live-verifies the AI link</strong> by issuing a real <code>POST /chat/completions</code> against a chain of 5 free OpenRouter models. The verifier distinguishes <em>invalid key</em> (HTTP 401/403) from <em>transient upstream rate-limit</em> (HTTP 429) and surfaces the model that responded.</li>
+          <li>Drops the user into a 9-option <strong>Main Menu</strong>: Full / Deep / Kitchen Sink / Quick / Authenticated / SAST / Combined / CI-CD / SBOM, plus shortcuts to the Desktop GUI, the interactive CLI menu, the user guide, and the methodology list.</li>
+        </ol>
+        <p>The <strong>Kitchen Sink</strong> menu entry is the "I don't care about speed, find every bug" option &mdash; it runs every methodology (OWASP / ASVS / WSTG / NIST / PTES / OSSTMM), every injection family, active validation, verifier recheck, Playwright DOM + Stored XSS, AI triage, SBOM, and produces every report format.</p>
       </div>
 
       <div class="card">
