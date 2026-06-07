@@ -3,6 +3,12 @@ from urllib.parse import urljoin, quote, urlparse
 from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError
 from typing import Optional
 from scanner.infrastructure import build_hardened_session, capture_evidence
+from scanner.injection_resilience import (
+    INJECTION_REQUEST_TIMEOUT,
+    InjectionCircuitBreaker,
+    ResilientInjectionSession,
+    run_injection_test_suite,
+)
 from bs4 import BeautifulSoup
 
 def _verify_xss_context(payload: str, html: str) -> dict | None:
@@ -83,8 +89,17 @@ def _verify_xss_context(payload: str, html: str) -> dict | None:
 class InjectionEngine:
     def __init__(self, target_url: str, timeout: int = 15):
         self.target_url = target_url
-        self.timeout = timeout
-        self.session = build_hardened_session(timeout=timeout)
+        # Hard-capped (connect=2s, read=3s) — legacy `timeout` int is ignored for safety.
+        self.connect_timeout = INJECTION_REQUEST_TIMEOUT[0]
+        self.read_timeout = INJECTION_REQUEST_TIMEOUT[1]
+        self.timeout = INJECTION_REQUEST_TIMEOUT
+        self._breaker = InjectionCircuitBreaker()
+        self.session = ResilientInjectionSession(self._breaker, max_retries=1)
+        _header_probe = build_hardened_session(max_retries=0)
+        try:
+            self.session.headers.update(_header_probe.headers)
+        finally:
+            _header_probe.close()
         self.custom_payloads = []
 
     def _build_url(self, base_url, param, payload):
@@ -275,7 +290,7 @@ class InjectionEngine:
                         confirmed_delays = 0
                         for _attempt in range(3):
                             start = time.time()
-                            self.session.get(test_url, timeout=self.timeout + delay + 2, verify=False)
+                            self.session.get(test_url, timeout=self.timeout, verify=False)
                             elapsed = time.time() - start
                             if elapsed >= delay * 0.8 and elapsed > baseline_time * 3:
                                 confirmed_delays += 1
@@ -590,7 +605,7 @@ class InjectionEngine:
                     try:
                         test_url = f"{base}?{param}={quote(payload)}"
                         start = time.time()
-                        resp = self.session.get(test_url, timeout=min(self.timeout + 3, 10), verify=False)
+                        resp = self.session.get(test_url, timeout=self.timeout, verify=False)
                         elapsed = time.time() - start
                         if elapsed >= delay * 0.8:
                             param_findings.append({
@@ -1161,7 +1176,7 @@ class InjectionEngine:
         for host in test_hosts:
             try:
                 r = self.session.get(base, headers={'Host': host},
-                                     timeout=min(self.timeout, 6), verify=False)
+                                     timeout=self.timeout, verify=False)
                 if r.status_code not in (400, 421, 422):
                     if host in r.text or host in r.headers.get('Location', ''):
                         findings.append({
@@ -1547,7 +1562,7 @@ class InjectionEngine:
             for header in inject_headers:
                 try:
                     start = time.time()
-                    resp = self.session.get(base, headers={header: payload}, timeout=min(self.timeout + 5, 20), verify=False)
+                    resp = self.session.get(base, headers={header: payload}, timeout=self.timeout, verify=False)
                     elapsed = time.time() - start
                     if elapsed > 10:
                         self._add_finding(findings, type='JNDI Injection', param=header, payload=payload,
@@ -1563,7 +1578,7 @@ class InjectionEngine:
                 try:
                     test_url = f"{base}?{param}={quote(payload)}"
                     start = time.time()
-                    resp = self.session.get(test_url, timeout=min(self.timeout + 5, 20), verify=False)
+                    resp = self.session.get(test_url, timeout=self.timeout, verify=False)
                     elapsed = time.time() - start
                     if elapsed > 10:
                         self._add_finding(findings, type='JNDI Injection (Query Param)', param=param, payload=payload,
@@ -1797,7 +1812,7 @@ class InjectionEngine:
                     try:
                         test_url = f"{base}?{param}={quote(payload)}"
                         start = time.time()
-                        self.session.get(test_url, timeout=min(self.timeout + 3, 10), verify=False)
+                        self.session.get(test_url, timeout=self.timeout, verify=False)
                         sleep_times.append(time.time() - start)
                     except:
                         continue
@@ -2066,25 +2081,25 @@ class InjectionEngine:
                     except:
                         pass
 
-        executor = ThreadPoolExecutor(max_workers=6)
-        futures = {executor.submit(t, url, params): n for n, t in tests}
-        try:
-            for future in as_completed(futures, timeout=35):
-                try:
-                    results = future.result()
-                    all_findings.extend(results)
-                except:
-                    continue
-        except TimeoutError:
-            for f in futures:
-                f.cancel()
-        finally:
-            executor.shutdown(wait=False)
+        # Resilient pool: 3 workers, per-module 25s cap, suite 90s cap — workers drop
+        # hung items instead of holding the pool (see injection_resilience.py).
+        all_findings.extend(
+            run_injection_test_suite(
+                self,
+                url,
+                params,
+                tests,
+                max_workers=3,
+                suite_timeout=90.0,
+                per_test_timeout=25.0,
+            )
+        )
 
-        try:
-            smuggling = self.test_smuggling(url)
-            all_findings.extend(smuggling)
-        except:
-            pass
+        if not self._breaker.is_open(url, module='HTTP Smuggling'):
+            try:
+                smuggling = self.test_smuggling(url)
+                all_findings.extend(smuggling)
+            except Exception:
+                pass
 
         return all_findings

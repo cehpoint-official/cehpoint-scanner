@@ -79,7 +79,7 @@ def render_response(resp: requests.Response, body_limit: int = 4096) -> str:
 
 
 def attach_http_transcript(finding: dict, session: requests.Session,
-                           method: str = 'GET', timeout: int = 10) -> None:
+                           method: str = 'GET', timeout=None) -> None:
     """Re-issue the finding's URL using the supplied session, capture the
     raw request and response transcripts, and attach them to the finding.
 
@@ -90,10 +90,12 @@ def attach_http_transcript(finding: dict, session: requests.Session,
     if not url:
         return
     try:
+        from scanner.injection_resilience import clamp_injection_timeout
+        req_timeout = clamp_injection_timeout(timeout)
         req = requests.Request(method.upper(), url)
         prep = session.prepare_request(req)
         try:
-            resp = session.send(prep, timeout=timeout, verify=False, allow_redirects=False)
+            resp = session.send(prep, timeout=req_timeout, verify=False, allow_redirects=False)
         except Exception:
             resp = None
         finding['raw_request'] = render_request(prep)

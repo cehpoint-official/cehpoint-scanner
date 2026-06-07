@@ -1,4 +1,4 @@
-import asyncio, json, os, time, sys, logging
+import asyncio, json, os, re, time, sys, logging
 from datetime import datetime
 from urllib.parse import urlparse
 from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError
@@ -24,7 +24,12 @@ from scanner.verifier import FindingVerifier
 from scanner.vulnerability_scanner import VulnerabilityScanner
 from scanner.exploit_validator import ExploitValidator
 from scanner.dependency_scanner import DependencyScanner
-from core.headless_browser import HeadlessBrowser
+from core.dependency_manager import (
+    instant_dependency_scan_result,
+    resolve_headless_browser,
+    should_bypass_headless,
+    should_bypass_slow_scans,
+)
 
 # The 5 previously dead scanners
 from scanner.xxe_scanner import XXEScanner
@@ -43,6 +48,117 @@ from scanner.wordpress_scanner import WordPressScanner
 from scanner.js_secret_extractor import JSSecretExtractor
 
 cvss_calc = CVSS3Calculator()
+
+# Max chars for GUI / CLI live action panel (avoid mid-word truncation)
+_EXPLOIT_VAL_PANEL_MAX = 72
+
+_VALIDATOR_LABELS = {
+    'logic': 'Logic Flaw',
+    'xss': 'XSS',
+    'sqli': 'SQLi',
+    'nosqli': 'NoSQLi',
+    'cmdi': 'CMDi',
+    'ssti': 'SSTI',
+    'lfi': 'LFI',
+    'ssrf': 'SSRF',
+    'infra': 'Infra',
+    'open_port': 'Open Port',
+    'redirect': 'Open Redirect',
+    'crlf': 'CRLF',
+    'graphql': 'GraphQL',
+    'jwt': 'JWT',
+    'prototype': 'Proto Pollution',
+    'race': 'Race Cond.',
+    'rate_limit': 'Rate Limit',
+    'cloud_bucket': 'Cloud Bucket',
+    'sanitize': 'Input',
+    'orchestrator_guard': 'Guard',
+    'none': 'General',
+}
+
+
+def _truncate_panel(text: str, max_len: int = _EXPLOIT_VAL_PANEL_MAX) -> str:
+    """Trim to *max_len* on a word boundary; never return empty."""
+    text = re.sub(r'\s+', ' ', (text or '').strip())
+    if not text:
+        return 'No details'
+    if len(text) <= max_len:
+        return text
+    cut = text[: max_len - 1].rstrip()
+    if ' ' in cut:
+        cut = cut.rsplit(' ', 1)[0]
+    return f'{cut}\u2026'
+
+
+def _short_finding_label(finding: dict, result: dict) -> str:
+    validator = str(result.get('validator') or '').lower()
+    if validator in _VALIDATOR_LABELS:
+        return _VALIDATOR_LABELS[validator]
+    vtype = str(finding.get('type') or 'Finding').strip()
+    if len(vtype) > 32:
+        vtype = vtype[:29].rstrip() + '\u2026'
+    return vtype or 'Finding'
+
+
+def _compress_validation_outcome(result: dict) -> str:
+    """Map verbose validator evidence to a short dashboard-friendly outcome."""
+    ok = bool(result.get('exploit_successful'))
+    raw = str(result.get('exploit_evidence') or result.get('reason') or '')
+    raw = raw.split('| Trace:')[0].strip()
+    low = raw.lower()
+    http_m = re.search(r'\bHTTP\s*(\d{3})\b', raw, re.I) or re.search(r'\b(\d{3})\b', raw)
+    code = http_m.group(1) if http_m else None
+
+    if not raw:
+        return 'Confirmed' if ok else 'Unconfirmed (No Details)'
+
+    if ok:
+        if code:
+            return f'Confirmed (HTTP {code})'
+        return 'Confirmed'
+
+    # --- failure summaries (ordered most-specific first) ---
+    if 'no injectable parameter' in low or 'infrastructure' in low or 'not eligible' in low:
+        return 'Skipped (No Param Map)'
+    if 'logical flaw not confirmed' in low or result.get('validator') == 'logic':
+        if code == '401' or code == '403' or 'access denied' in low:
+            return f'Unconfirmed (HTTP {code or "403"} / Access Denied)'
+        if code and ('insufficient' in low or 'body signals' in low):
+            return f'Unconfirmed (HTTP {code} / Insufficient Evidence)'
+        if code:
+            return f'Unconfirmed (HTTP {code})'
+        return 'Unconfirmed (Insufficient Evidence)'
+    if 'sqli not confirmed' in low:
+        return f'Unconfirmed (SQLi Checks Failed{f"; HTTP {code}" if code else ""})'
+    if 'xss not confirmed' in low or 'encoded' in low:
+        return f'Unconfirmed (No Reflection{ f"; HTTP {code}" if code else ""})'
+    if 'ssrf not confirmed' in low:
+        return 'Unconfirmed (No Internal Reach)'
+    if 'no validator' in low:
+        return 'Skipped (No Validator)'
+    if 'value error' in low or 'type error' in low:
+        return 'Error (Type/Value)'
+    if 'transport error' in low or 'replay failed' in low:
+        return f'Unconfirmed (Network{ f"; HTTP {code}" if code else ""})'
+    if code and 'insufficient' in low:
+        return f'Unconfirmed (HTTP {code} / Insufficient Evidence)'
+
+    brief = re.split(r'[.;|]', raw, maxsplit=1)[0].strip()
+    brief = _truncate_panel(brief, 36)
+    if code and code not in brief:
+        return f'Unconfirmed (HTTP {code} / {brief})'
+    return f'Unconfirmed ({brief})'
+
+
+def format_exploit_validation_live_status(
+    finding: dict,
+    result: dict,
+    max_len: int = _EXPLOIT_VAL_PANEL_MAX,
+) -> str:
+    """Concise live-panel line, e.g. 'Logic Flaw: Unconfirmed (HTTP 200 / Insufficient Evidence)'."""
+    label = _short_finding_label(finding, result)
+    outcome = _compress_validation_outcome(result)
+    return _truncate_panel(f'{label}: {outcome}', max_len)
 
 
 class ScanOrchestrator:
@@ -138,21 +254,32 @@ class ScanOrchestrator:
         start_time = time.time()
 
         if self.headless:
-            try:
-                import asyncio
-                loop = asyncio.new_event_loop()
-                asyncio.set_event_loop(loop)
-                self.headless_browser = loop.run_until_complete(HeadlessBrowser(timeout=self.timeout).start())
-                loop.close()
-                if self.headless_browser and self.headless_browser.available:
-                    self.live_detail = 'Headless browser ready'
+            if should_bypass_headless():
+                self.headless_browser = resolve_headless_browser(timeout=self.timeout)
+                self.live_detail = 'Headless verification bypassed (findings pass through unchanged)'
+                if self.exploit_validator:
+                    self.exploit_validator.headless = None
+            else:
+                try:
+                    import asyncio
+                    loop = asyncio.new_event_loop()
+                    asyncio.set_event_loop(loop)
+                    browser = resolve_headless_browser(timeout=self.timeout)
+                    self.headless_browser = loop.run_until_complete(browser.start())
+                    loop.close()
+                    if self.headless_browser and getattr(self.headless_browser, 'available', False):
+                        self.live_detail = 'Headless browser ready'
+                        if self.exploit_validator:
+                            self.exploit_validator.headless = self.headless_browser
+                    else:
+                        self.live_detail = 'Headless browser requested but Playwright not installed'
+                        if self.exploit_validator:
+                            self.exploit_validator.headless = None
+                except Exception as e:
+                    self.headless_browser = None
+                    self.live_detail = f'Headless browser unavailable: {str(e)[:40]}'
                     if self.exploit_validator:
-                        self.exploit_validator.headless = self.headless_browser
-                else:
-                    self.live_detail = 'Headless browser requested but Playwright not installed'
-            except Exception as e:
-                self.headless_browser = None
-                self.live_detail = f'Headless browser unavailable: {str(e)[:40]}'
+                        self.exploit_validator.headless = None
 
         # ── WAF Fingerprinting ─────────────────────────────────────────────
         # Probe before any other module touches the target so we can
@@ -247,7 +374,9 @@ class ScanOrchestrator:
         # AI-driven business-logic phase + Playwright stored-XSS phase
         # (parallel, both AI/headless-aware, both safe no-ops if unavailable)
         self._run_phase('business_logic', self._phase_business_logic, progress_callback)
-        if self.headless and self.headless_browser:
+        if (self.headless and self.headless_browser
+                and getattr(self.headless_browser, 'available', False)
+                and not should_bypass_headless()):
             self._run_phase('stored_xss', self._phase_stored_xss, progress_callback)
 
         self._run_phase('dependency_scan', self._phase_dependency_scan, progress_callback)
@@ -734,7 +863,8 @@ class ScanOrchestrator:
         # the canonical guess list — deduped.
         params = list(discovered_params) + [p for p in common_params if p not in discovered_params]
 
-        engine = InjectionEngine(self.target_url, timeout=min(self.timeout, 6))
+        # Injection phase uses hard-capped (2s connect, 3s read) via injection_resilience.
+        engine = InjectionEngine(self.target_url)
         if custom_payloads:
             engine.custom_payloads = custom_payloads
         all_injection_findings = []
@@ -749,8 +879,16 @@ class ScanOrchestrator:
             max_urls = 8
             max_params = 16
 
-        for url in test_urls[:max_urls]:
+        for idx, url in enumerate(test_urls[:max_urls]):
+            if getattr(engine, '_breaker', None) and engine._breaker.is_open(url, module='__suite__'):
+                self.live_detail = f'Skipping unresponsive host {url[:50]} (circuit open)'
+                continue
             try:
+                pct = int(50 + (idx / max(max_urls, 1)) * 40)
+                self.live_detail = (
+                    f'Injection [{idx + 1}/{max_urls}] {url[:55]} — '
+                    f'35+ types (connect≤2s read≤3s)...'
+                )
                 results = engine.test_all_payloads(url, params[:max_params])
                 all_injection_findings.extend(results)
             except Exception as e:
@@ -798,6 +936,10 @@ class ScanOrchestrator:
         return all_injection_findings
 
     def _phase_dependency_scan(self) -> list:
+        if should_bypass_slow_scans():
+            self.live_detail = 'Dependency CVE scan bypassed — proceeding to AI analysis'
+            self.live_last_finding = 'Dependency scan: skipped (instant bypass)'
+            return instant_dependency_scan_result()
         self.live_detail = 'Scanning dependencies for known vulnerabilities...'
         import os
         scan_path = os.getcwd()
@@ -973,8 +1115,11 @@ class ScanOrchestrator:
             from scanner.evidence_capture import enrich
             session = self.infrastructure.get_session()
             user_forced = os.environ.get('CEHPOINT_SCREENSHOTS') == '1'
-            chromium_ok = bool(self.headless_browser
-                               and getattr(self.headless_browser, 'available', False))
+            chromium_ok = (
+                not should_bypass_headless()
+                and bool(self.headless_browser)
+                and getattr(self.headless_browser, 'available', False)
+            )
             do_screenshots = chromium_ok and (self.deep_scan or user_forced)
             cap = 80 if self.deep_scan else 25
 
@@ -1036,21 +1181,51 @@ class ScanOrchestrator:
                 continue
             if 'exploit_execution' in f:
                 continue
-            result = self.exploit_validator.validate(f)
+            try:
+                result = self.exploit_validator.validate(f)
+            except (TypeError, ValueError) as exc:
+                result = {
+                    'exploit_successful': False,
+                    'exploit_evidence': f'Validation error: {type(exc).__name__}',
+                    'reason': str(exc)[:400],
+                    'execution_time': 0.0,
+                    'validator': 'orchestrator_guard',
+                }
+            except Exception as exc:
+                result = {
+                    'exploit_successful': False,
+                    'exploit_evidence': f'Validation error: {type(exc).__name__}',
+                    'reason': str(exc)[:400],
+                    'execution_time': 0.0,
+                    'validator': 'orchestrator_guard',
+                }
+            if not isinstance(result, dict):
+                result = {
+                    'exploit_successful': bool(result),
+                    'exploit_evidence': 'Non-dict validator return coerced',
+                    'reason': f'Expected dict, got {type(result).__name__}',
+                    'execution_time': 0.0,
+                    'validator': 'orchestrator_guard',
+                }
             f['exploit_execution'] = result
             self.exploit_validation_stats['attempted'] += 1
             if result.get('exploit_successful'):
                 self.exploit_validation_stats['confirmed'] += 1
                 f['verified'] = True
+                detail = result.get('reason') or result.get('exploit_evidence', '')
                 f['verification'] = {'verified': True, 'confidence': 'high',
                     'method': f'Active exploit: {result["exploit_evidence"][:80]}',
-                    'detail': result['exploit_evidence']}
+                    'detail': detail[:500]}
             else:
                 self.exploit_validation_stats['failed'] += 1
-            self.live_last_finding = f'Exploit validation: {result["exploit_evidence"][:60]}'
+            self.live_last_finding = format_exploit_validation_live_status(f, result)
             if result.get('exploit_successful'):
                 confirmed.append(f)
-        self.live_detail = f'Exploit validation done: {self.exploit_validation_stats["confirmed"]} confirmed, {self.exploit_validation_stats["failed"]} failed'
+        stats = self.exploit_validation_stats
+        self.live_detail = (
+            f'Exploit validation done — {stats["confirmed"]} confirmed, '
+            f'{stats["failed"]} failed ({stats["attempted"]} tried)'
+        )
         return confirmed
 
     def _in_scope(self, url: str) -> bool:

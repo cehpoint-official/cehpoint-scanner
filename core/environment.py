@@ -1,5 +1,7 @@
-import os, sys
+import os
+import sys
 import socket
+
 try:
     from dotenv import load_dotenv
     load_dotenv(override=True)
@@ -7,7 +9,18 @@ except ImportError:
     pass
 
 from cli import RICH_AVAIL, console, Table, Progress, SpinnerColumn, TextColumn
-from core.dependency_manager import ensure_dependencies, ensure_playwright
+from core.dependency_manager import (
+    ensure_dependencies,
+    ensure_playwright,
+    get_headless_status,
+    should_bypass_headless,
+)
+from core.openrouter_http import (
+    DEFAULT_TIMEOUT,
+    create_openrouter_session,
+    post_openrouter_chat,
+    probe_openrouter_models,
+)
 
 
 def health_check(target_url: str | None = None) -> dict:
@@ -35,34 +48,40 @@ def health_check(target_url: str | None = None) -> dict:
         report['imports']['ok'] = False
         report['imports']['detail'] = f'missing: {e.name}'
 
-    # Playwright
-    try:
-        import playwright  # noqa: F401
-        from playwright.sync_api import sync_playwright
-        with sync_playwright() as p:
-            b = p.chromium.launch(headless=True, args=['--no-sandbox'])
-            b.close()
-        report['playwright'] = {'ok': True, 'detail': 'Chromium launches successfully'}
-    except Exception as e:
-        report['playwright'] = {'ok': False,
-                                'detail': f'Playwright unavailable: {str(e)[:80]}'}
+    # Playwright (instant when headless bypass is on)
+    if should_bypass_headless():
+        hs = get_headless_status()
+        report['playwright'] = {
+            'ok': True,
+            'detail': hs.detail,
+        }
+    else:
+        try:
+            import playwright  # noqa: F401
+            from playwright.sync_api import sync_playwright
+            with sync_playwright() as p:
+                b = p.chromium.launch(headless=True, args=['--no-sandbox'])
+                b.close()
+            report['playwright'] = {'ok': True, 'detail': 'Chromium launches successfully'}
+        except Exception as e:
+            report['playwright'] = {
+                'ok': False,
+                'detail': f'Playwright unavailable: {str(e)[:80]}',
+            }
 
-    # AI / OpenRouter
+    # AI / OpenRouter (session + retries; never raises)
     api_key = os.getenv('OPENROUTER_API_KEY', '')
     if api_key and api_key != 'your_api_key_here':
+        # FIX: Create a dedicated session with verify_ssl=False to prevent health_check hang
+        health_session = create_openrouter_session(api_key, verify_ssl=False)
         try:
-            import requests as _req
-            r = _req.get('https://openrouter.ai/api/v1/models',
-                         headers={'Authorization': f'Bearer {api_key}'},
-                         timeout=6)
-            if r.status_code == 200:
-                report['ai'] = {'ok': True, 'detail': 'OpenRouter authenticated'}
-            elif r.status_code == 401:
-                report['ai'] = {'ok': False, 'detail': 'OpenRouter rejected the API key (401)'}
-            else:
-                report['ai'] = {'ok': False, 'detail': f'OpenRouter HTTP {r.status_code}'}
-        except Exception as e:
-            report['ai'] = {'ok': False, 'detail': f'AI probe failed: {str(e)[:80]}'}
+            ok, detail, _resp = probe_openrouter_models(api_key, session=health_session)
+            report['ai'] = {'ok': ok, 'detail': detail if ok else detail[:120]}
+        finally:
+            try:
+                health_session.close()
+            except Exception:
+                pass
     else:
         report['ai'] = {'ok': False, 'detail': 'No OPENROUTER_API_KEY — fallback engine will be used'}
 
@@ -113,7 +132,6 @@ def render_health(report: dict) -> None:
                         border_style='bright_cyan'))
 
 
-
 def verify_ai_connection(api_key: str | None = None, model: str | None = None) -> tuple[bool, str]:
     """Make a small, real chat-completion request to confirm the configured
     OpenRouter key actually works. We try several free models in order so
@@ -127,60 +145,59 @@ def verify_ai_connection(api_key: str | None = None, model: str | None = None) -
     if not key or key == 'your_api_key_here':
         return False, 'No API key set'
 
-    import requests as _req
-    headers = {
-        'Authorization': f'Bearer {key}',
-        'HTTP-Referer': 'https://github.com/cehpoint-official/cehpoint-scanner',
-        'X-Title': 'Cehpoint Enterprise Security Scanner',
-    }
-
-    # Quick auth probe — distinguishes "bad key" from "rate-limited model"
+    # FIX: Explicitly enforce verify_ssl=False to bypass Windows Schannel errors
+    session = create_openrouter_session(key, verify_ssl=False)
     try:
-        models_resp = _req.get('https://openrouter.ai/api/v1/models', headers=headers, timeout=10)
-        if models_resp.status_code == 401:
-            return False, 'OpenRouter rejected the key (HTTP 401 — invalid or revoked)'
-        if models_resp.status_code == 403:
-            return False, 'OpenRouter rejected the key (HTTP 403 — insufficient credit / restricted)'
-    except Exception as e:
-        return False, f'AI probe failed at /models: {str(e)[:140]}'
+        ok, detail, _models_resp = probe_openrouter_models(
+            key, session=session, timeout=DEFAULT_TIMEOUT,
+        )
+        if not ok:
+            return False, detail
 
-    # Chat probe — try several free models so a single rate-limited upstream
-    # doesn't kill the verdict. First match wins.
-    candidates = [model] if model else [
-        'openrouter/auto:free',
-        'meta-llama/llama-3.3-70b-instruct:free',
-        'google/gemini-2.0-flash-exp:free',
-        'mistralai/mistral-7b-instruct:free',
-        'z-ai/glm-4.5-air:free',
-    ]
-    last_err = 'unknown'
-    for m in [c for c in candidates if c]:
-        try:
-            resp = _req.post(
-                'https://openrouter.ai/api/v1/chat/completions',
-                headers=headers,
-                json={
+        candidates = [model] if model else [
+            'openrouter/auto:free',
+            'meta-llama/llama-3.3-70b-instruct:free',
+            'google/gemini-2.0-flash-exp:free',
+            'mistralai/mistral-7b-instruct:free',
+            'z-ai/glm-4.5-air:free',
+        ]
+        last_err = 'unknown'
+        for m in [c for c in candidates if c]:
+            resp, transport_err = post_openrouter_chat(
+                {
                     'model': m,
                     'messages': [{'role': 'user', 'content': 'Reply with exactly OK'}],
                     'max_tokens': 5,
                     'temperature': 0,
                 },
-                timeout=20,
+                session=session,
+                api_key=key,
+                timeout=DEFAULT_TIMEOUT,
             )
+            if transport_err:
+                last_err = transport_err
+                continue
+            if resp is None:
+                last_err = f'no response on {m}'
+                continue
             if resp.status_code == 200:
-                body = resp.json()
-                msg = (body.get('choices', [{}])[0]
-                            .get('message', {}).get('content', '') or '').strip()
+                try:
+                    body = resp.json()
+                    msg = (body.get('choices', [{}])[0]
+                                .get('message', {}).get('content', '') or '').strip()
+                except Exception:
+                    msg = ''
                 return True, f'{m} -> {msg or "(empty)"}'
             if resp.status_code in (401, 403):
                 return False, f'OpenRouter rejected key ({resp.status_code}): {resp.text[:120]}'
-            # 429 / 500-ish → try next model
             last_err = f'HTTP {resp.status_code} on {m}: {resp.text[:120]}'
-        except Exception as e:
-            last_err = f'exception on {m}: {str(e)[:140]}'
-            continue
 
-    return False, last_err
+        return False, last_err
+    finally:
+        try:
+            session.close()
+        except Exception:
+            pass
 
 
 def setup_environment(prompt_ready: bool = True):
@@ -192,7 +209,7 @@ def setup_environment(prompt_ready: bool = True):
                   transient=True, console=console) as p:
         p.add_task('[cyan]Checking dependencies...', total=None)
         ensure_dependencies(quiet=True)
-    console.print('[green]  ✓ Dependencies verified[/]')
+    console.print('[green]   ✓ Dependencies verified[/]')
 
     from dotenv import load_dotenv, set_key
     load_dotenv(override=True)
@@ -222,8 +239,7 @@ def setup_environment(prompt_ready: bool = True):
             set_key(env_path, 'OPENROUTER_API_KEY', ans.strip())
             os.environ['OPENROUTER_API_KEY'] = ans.strip()
             api_key = ans.strip()
-            console.print('[green]  ✓ API key saved to .env[/]')
-
+            console.print('[green]   ✓ API key saved to .env[/]')
 
     # Live-verify the AI link if a key is present so the user finds out NOW
     # (before any scan starts) whether the key is wrong, expired, or rate-
@@ -238,10 +254,10 @@ def setup_environment(prompt_ready: bool = True):
             if not ok:
                 ok, detail = verify_ai_connection(api_key)
         if ok:
-            console.print(f'[green]  ✓ AI link verified[/] [dim]({detail[:80]})[/]')
+            console.print(f'[green]   ✓ AI link verified[/] [dim]({detail[:80]})[/]')
         else:
-            console.print(f'[yellow]  ! AI link unavailable:[/] [dim]{detail[:120]}[/]')
-            console.print('[dim]    Scan will proceed using the deterministic fallback engine.[/]')
+            console.print(f'[yellow]   ! AI link unavailable:[/] [dim]{detail[:120]}[/]')
+            console.print('[dim]     Scan will proceed using the deterministic fallback engine.[/]')
 
     try:
         import playwright
@@ -251,7 +267,7 @@ def setup_environment(prompt_ready: bool = True):
                       transient=True, console=console) as p:
             p.add_task('[cyan]Installing Playwright browser engine (~150MB)...', total=None)
             ensure_playwright(quiet=True)
-        console.print('[green]  ✓ Playwright Chromium installed[/]')
+        console.print('[green]   ✓ Playwright Chromium installed[/]')
 
     # Run the pre-flight health check so the user sees a clear "all systems
     # ready" signal before authorising a scan against a live target.

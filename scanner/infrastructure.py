@@ -423,6 +423,8 @@ def capture_evidence(session: requests.Session, method: str, url: str, **kwargs)
     """
     kwargs.setdefault('verify', False)
     try:
+        from scanner.injection_resilience import clamp_injection_timeout
+        kwargs['timeout'] = clamp_injection_timeout(kwargs.get('timeout'))
         resp = session.request(method, url, **kwargs)
 
         req_headers = dict(resp.request.headers) if resp.request else {}

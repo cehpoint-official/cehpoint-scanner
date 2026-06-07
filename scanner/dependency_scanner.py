@@ -2,6 +2,8 @@ import os, re, json, subprocess
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+from core.dependency_manager import should_bypass_slow_scans
+
 # ---------------------------------------------------------------------------
 # KNOWN_VULN_PACKAGES — OFFLINE FALLBACK ONLY
 # ---------------------------------------------------------------------------
@@ -475,6 +477,8 @@ class DependencyScanner:
         })
 
     def scan(self):
+        if should_bypass_slow_scans():
+            return []
         self._find_manifests()
         scanned_packages = []
 

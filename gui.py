@@ -609,10 +609,14 @@ class ScanWorker(QThread):
             # the scan still produces results instead of dying on phase 0.
             if headless:
                 try:
-                    from playwright.sync_api import sync_playwright
-                    with sync_playwright() as p:
-                        b = p.chromium.launch(headless=True, args=['--no-sandbox'])
-                        b.close()
+                    from core.dependency_manager import should_bypass_headless
+                    if should_bypass_headless():
+                        headless = True  # orchestrator uses bypass stub, no Chromium launch
+                    else:
+                        from playwright.sync_api import sync_playwright
+                        with sync_playwright() as p:
+                            b = p.chromium.launch(headless=True, args=['--no-sandbox'])
+                            b.close()
                 except Exception as e:
                     self.log_signal.emit(
                         f"[!] Playwright Chromium not available ({str(e)[:120]}). "
@@ -1678,59 +1682,137 @@ class CehpointScannerApp(QMainWindow):
         self.chat_input.setMinimumHeight(40)
         self.chat_input.returnPressed.connect(self._send_chat)
         row.addWidget(self.chat_input, 1)
-        send = QPushButton("Send")
-        send.setProperty("class", "btn-primary")
-        send.setMinimumHeight(40)
-        send.setCursor(Qt.PointingHandCursor)
-        send.clicked.connect(self._send_chat)
-        row.addWidget(send)
+        self.btn_send_chat = QPushButton("Send")
+        self.btn_send_chat.setProperty("class", "btn-primary")
+        self.btn_send_chat.setMinimumHeight(40)
+        self.btn_send_chat.setCursor(Qt.PointingHandCursor)
+        self.btn_send_chat.clicked.connect(self._send_chat)
+        row.addWidget(self.btn_send_chat)
         lay.addLayout(row)
         self.stack.addWidget(page)
 
     def _send_chat(self):
-        msg = self.chat_input.text().strip()
+        """Submit chat to the AI backend without blocking the UI thread.
+
+        Send-button references vary across layout refactors; resolve dynamically
+        and never let a missing widget attribute abort the chat flow.
+        """
+        _SEND_BTN_ATTRS = (
+            'btn_send_chat', 'send_chat_btn', 'btn_send', 'submit_btn',
+            'chat_send_btn', 'send_btn',
+        )
+
+        def _resolve_send_button():
+            for attr in _SEND_BTN_ATTRS:
+                try:
+                    if not hasattr(self, attr):
+                        continue
+                    btn = getattr(self, attr)
+                    if btn is not None and hasattr(btn, 'setEnabled'):
+                        return btn
+                except AttributeError:
+                    continue
+            try:
+                if hasattr(self, 'chat_input') and self.chat_input is not None:
+                    parent = self.chat_input.parentWidget()
+                    if parent is not None:
+                        for child in parent.findChildren(QPushButton):
+                            if child.text().strip().lower() == 'send':
+                                return child
+            except (AttributeError, RuntimeError):
+                pass
+            return None
+
+        def _set_send_enabled(enabled: bool):
+            try:
+                btn = _resolve_send_button()
+                if btn is not None:
+                    btn.setEnabled(enabled)
+            except AttributeError:
+                pass
+            except Exception:
+                pass
+
+        def _set_chat_input_enabled(enabled: bool):
+            try:
+                if hasattr(self, 'chat_input') and self.chat_input is not None:
+                    self.chat_input.setEnabled(enabled)
+            except AttributeError:
+                pass
+            except Exception:
+                pass
+
+        def _append_chat(html: str):
+            try:
+                if hasattr(self, 'chat_view') and self.chat_view is not None:
+                    self.chat_view.append(html)
+            except (AttributeError, RuntimeError):
+                pass
+
+        try:
+            if not hasattr(self, 'chat_input') or self.chat_input is None:
+                return
+            msg = self.chat_input.text().strip()
+        except AttributeError:
+            return
         if not msg:
             return
-        self.chat_input.clear()
-        self.chat_input.setEnabled(False)
-        self.btn_send_chat.setEnabled(False)
-        self.chat_view.append(f"<br><span style='color:#ffffff;'><b>[You]</b></span> {msg}")
-        # Insert a placeholder we can find + delete later. The unique marker
-        # tag is removed when the real reply arrives, so the "thinking" line
-        # does not accumulate forever in the transcript.
+
+        try:
+            self.chat_input.clear()
+        except AttributeError:
+            pass
+
+        _set_chat_input_enabled(False)
+        _set_send_enabled(False)
+        _append_chat(f"<br><span style='color:#ffffff;'><b>[You]</b></span> {msg}")
+
         marker = '<!-- ai-thinking-marker -->'
-        self.chat_view.append(f"{marker}<span style='color:#8e8e9a;'><i>[AI is thinking…]</i></span>")
+        _append_chat(
+            f"{marker}<span style='color:#8e8e9a;'><i>[AI is thinking…]</i></span>"
+        )
 
         def replace_marker(reply_html: str):
-            # Strip the latest "[AI is thinking…]" line before appending
-            # the real reply so the transcript doesn't accumulate stale
-            # placeholders. Falling back to plain append if not found.
-            text = self.chat_view.toPlainText()
-            if '[AI is thinking…]' in text:
-                idx = text.rfind('[AI is thinking…]')
-                text = text[:idx].rstrip()
-                self.chat_view.setPlainText(text)
-            self.chat_view.append(reply_html)
-            self.chat_input.setEnabled(True)
-            self.btn_send_chat.setEnabled(True)
-            self.chat_input.setFocus()
+            try:
+                if hasattr(self, 'chat_view') and self.chat_view is not None:
+                    text = self.chat_view.toPlainText()
+                    if '[AI is thinking…]' in text:
+                        idx = text.rfind('[AI is thinking…]')
+                        text = text[:idx].rstrip()
+                        self.chat_view.setPlainText(text)
+                    self.chat_view.append(reply_html)
+            except (AttributeError, RuntimeError):
+                _append_chat(reply_html)
+            _set_chat_input_enabled(True)
+            _set_send_enabled(True)
+            try:
+                if hasattr(self, 'chat_input') and self.chat_input is not None:
+                    self.chat_input.setFocus()
+            except AttributeError:
+                pass
 
         def worker():
             try:
                 from core.ai_engine import SuperpowerAI
                 ai = SuperpowerAI()
                 if not ai.is_available():
-                    resp = ("AI channel is offline. Add an OpenRouter API key in Settings to enable "
-                            "this assistant. Deterministic features still work without a key.")
+                    resp = (
+                        "AI channel is offline. Add an OpenRouter API key in Settings to enable "
+                        "this assistant. Deterministic features still work without a key."
+                    )
                 else:
                     prompt = (
                         "You are a Senior Penetration Tester advising a developer. Be concise, "
-                        "technical and actionable. Developer asked:\n" + msg)
+                        "technical and actionable. Developer asked:\n" + msg
+                    )
                     resp = ai.chat_query(prompt)
-                reply_html = f"<span style='color:#39FF14;'><b>[AI Pentester]</b></span> {resp}"
+                reply_html = (
+                    f"<span style='color:#39FF14;'><b>[AI Pentester]</b></span> {resp}"
+                )
             except Exception as e:
                 reply_html = f"<span style='color:#FF3131;'><b>[Error]</b></span> {e}"
             run_on_main(lambda: replace_marker(reply_html))
+
         threading.Thread(target=worker, daemon=True).start()
 
     # ---------- Tab 5: Reports Explorer ----------
